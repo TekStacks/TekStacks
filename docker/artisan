@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# `docker compose exec app artisan <command>`: runs php artisan in /app as PUID and PGID, so what a command writes
+# (a backup, a log line, .env) is owned like everything else in the data root, never by root.
+set -euo pipefail
+cd /app
+if [ "$(id -u)" = 0 ]; then
+    exec setpriv --reuid="${PUID:-1000}" --regid="${PGID:-1000}" --clear-groups -- php artisan "$@"
+fi
+exec php artisan "$@"

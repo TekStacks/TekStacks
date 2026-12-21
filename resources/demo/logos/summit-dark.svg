@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="160" viewBox="0 0 560 160">
+  <g transform="translate(8,20)">
+    <path d="M0 120 L58 18 L84 62 L104 32 L152 120 Z" fill="#14b8a6"/>
+    <path d="M58 18 L80 56 L68 48 L58 60 L48 47 L38 53 Z" fill="#99f6e4"/>
+    <path d="M104 32 L118 56 L110 52 L103 60 L96 52 L91 54 Z" fill="#99f6e4"/>
+  </g>
+  <text x="178" y="108" font-family="DejaVu Sans, Arial, sans-serif" font-size="78" font-weight="700" fill="#5eead4">Summ<tspan fill="#f59e0b">IT</tspan></text>
+</svg>

@@ -1,0 +1,48 @@
+name: Bug report
+description: Something in TekStacks does not work as it should.
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search the open issues first, and add to an existing one rather than opening a second. A security problem never
+        goes here: report it privately as [SECURITY.md](https://github.com/TekStacks/TekStacks/blob/main/SECURITY.md) says.
+        Issues are for bugs and feature requests: ask a question or get help in
+        [Discussions](https://github.com/TekStacks/TekStacks/discussions/categories/q-a).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The TekStacks version you run, shown at the bottom of Settings, or the image tag.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options:
+        - Docker
+        - Bare metal
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, one step per line.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Logs and screenshots help. Remove anything private from them first.
+    validations:
+      required: true

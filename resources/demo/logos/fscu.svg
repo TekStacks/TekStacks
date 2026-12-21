@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="200" viewBox="0 0 760 200">
+  <g transform="translate(10,14)">
+    <path d="M80 0 L156 26 L156 92 C156 136 122 162 80 172 C38 162 4 136 4 92 L4 26 Z" fill="#1d4ed8"/>
+    <path d="M80 30 L128 54 L32 54 Z" fill="#ffffff"/>
+    <rect x="40" y="62" width="12" height="54" fill="#ffffff"/>
+    <rect x="62" y="62" width="12" height="54" fill="#ffffff"/>
+    <rect x="86" y="62" width="12" height="54" fill="#ffffff"/>
+    <rect x="108" y="62" width="12" height="54" fill="#ffffff"/>
+    <rect x="32" y="122" width="96" height="12" fill="#ffffff"/>
+  </g>
+  <text x="196" y="92" font-family="DejaVu Sans, Arial, sans-serif" font-size="60" font-weight="700" fill="#1d4ed8">Federal State</text>
+  <text x="198" y="152" font-family="DejaVu Sans, Arial, sans-serif" font-size="42" font-weight="400" fill="#64748b" letter-spacing="6">CREDIT UNION</text>
+</svg>

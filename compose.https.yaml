@@ -1,0 +1,10 @@
+# Publishes ports 80 and 443 for TekStacks' own HTTPS.
+
+services:
+  app:
+    # HTTP for Let's Encrypt and the redirect to HTTPS, and HTTPS once an address is chosen. HTTPS is served on the
+    # address's port, which is the host's, so it is published on the same port inside the container.
+    ports:
+      - ${TEKSTACKS_HOST_HTTP_PORT:-80}:80
+      - ${TEKSTACKS_HOST_HTTPS_PORT:-443}:${TEKSTACKS_HOST_HTTPS_PORT:-443}
+      - ${TEKSTACKS_HOST_HTTPS_PORT:-443}:${TEKSTACKS_HOST_HTTPS_PORT:-443}/udp

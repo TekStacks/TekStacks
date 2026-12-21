@@ -1,0 +1,154 @@
+# TekStacks Community. From this folder: docker compose up -d, then docker compose logs app for the install URL
+# and token. Settings for this file go in .env beside it; the Self-hosting guide lists them.
+#
+# It runs the published image of its release, pulled on the first start. To build the image from a source checkout
+# instead, add compose.build.yaml to COMPOSE_FILE in .env.
+#
+# Everything kept lives under TEKSTACKS_DATA (default ./data): config/ (.env and keys), storage/ (uploads, logs),
+# caddy/ (certificates), backups/, mysql/ and redis/. TEKSTACKS_DB and TEKSTACKS_BACKUPS move their folders elsewhere.
+# Files are owned by PUID and PGID (default 1000), and every container but prepare runs as them, so docker compose exec
+# app php artisan ... writes nothing owned by root. MariaDB, Redis and Reverb are the mariadb, redis and reverb profiles,
+# all on by default (COMPOSE_PROFILES in .env); take MariaDB or Redis out to use your own server.
+#
+# The lite profile, for a small machine: docker compose --profile lite up -d runs TekStacks with the bundled MariaDB
+# and no Redis or Reverb. A --profile flag replaces COMPOSE_PROFILES, so nothing else starts. Skip the installer's Redis
+# step and the queue and cache stay on the database; with no websocket server the pages poll.
+
+name: tekstacks
+
+x-tekstacks: &tekstacks
+  image: ghcr.io/tekstacks/tekstacks:1.30.0
+  restart: unless-stopped
+  user: ${PUID:-1000}:${PGID:-1000}
+  environment: &environment
+    PUID: ${PUID:-1000}
+    PGID: ${PGID:-1000}
+    TEKSTACKS_HOST_HTTPS_PORT: ${TEKSTACKS_HOST_HTTPS_PORT:-443}
+    TEKSTACKS_TRUSTED_PROXIES: ${TEKSTACKS_TRUSTED_PROXIES:-}
+  volumes: &volumes
+    - ${TEKSTACKS_DATA:-./data}/config:/data/config
+    - ${TEKSTACKS_DATA:-./data}/storage:/app/storage
+    - ${TEKSTACKS_BACKUPS:-${TEKSTACKS_DATA:-./data}/backups}:/data/backups
+  depends_on: &prepared
+    prepare:
+      condition: service_completed_successfully
+
+services:
+  # Makes the data root's folders, owned by PUID and PGID, before anything writes to them; then exits. Root, to give
+  # them that owner.
+  prepare:
+    <<: *tekstacks
+    user: root
+    restart: "no"
+    command: prepare
+    environment:
+      <<: *environment
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
+      TEKSTACKS_URL: ${TEKSTACKS_URL:-}
+    volumes:
+      - ${TEKSTACKS_DATA:-./data}:/data
+      - ${TEKSTACKS_DATA:-./data}/storage:/app/storage
+      - ${TEKSTACKS_DB:-${TEKSTACKS_DATA:-./data}/mysql}:/prepare/mysql
+      - ${TEKSTACKS_BACKUPS:-${TEKSTACKS_DATA:-./data}/backups}:/prepare/backups
+    depends_on: {}
+
+  # Turns broadcasting on, pointed at the reverb service. Its own service because a --profile flag does not change
+  # COMPOSE_PROFILES as prepare reads it, so only a service in the reverb profile knows Reverb runs.
+  prepare-reverb:
+    <<: *tekstacks
+    profiles: [reverb]
+    restart: "no"
+    command: prepare-reverb
+
+  app:
+    <<: *tekstacks
+    command: app
+    environment:
+      <<: *environment
+      TEKSTACKS_HTTP_PORT: ${TEKSTACKS_HTTP_PORT:-}
+    # The bundled servers are ready before the app sets up the database first boot configured. Without their
+    # profiles they are not part of the stack, and the app starts without them.
+    depends_on:
+      <<: *prepared
+      prepare-reverb:
+        condition: service_completed_successfully
+        required: false
+      mariadb:
+        condition: service_healthy
+        required: false
+      redis:
+        condition: service_started
+        required: false
+    # Plain HTTP on 8080: the installer until an address is chosen, and the port a proxy forwards to.
+    ports:
+      - ${TEKSTACKS_HTTP_PORT:-8080}:8080
+    # Lets the web server, running as PUID, listen on 80 and 443.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    volumes:
+      - ${TEKSTACKS_DATA:-./data}/config:/data/config
+      - ${TEKSTACKS_DATA:-./data}/storage:/app/storage
+      - ${TEKSTACKS_DATA:-./data}/caddy:/data/caddy
+      - ${TEKSTACKS_BACKUPS:-${TEKSTACKS_DATA:-./data}/backups}:/data/backups
+    # A newer image backs up and migrates before it serves, which can take minutes: within the start period a failed
+    # check does not count, and the first good one marks the app healthy at once. Caddy answers it on the loopback
+    # whichever port serves people.
+    healthcheck:
+      test: [CMD, curl, -fsS, -o, /dev/null, http://127.0.0.1:8081/up]
+      interval: 30s
+      timeout: 5s
+      start_period: 15m
+      start_interval: 5s
+
+  # The queue, the scheduler and Reverb start once the app is healthy, so they never run on a database that has not
+  # been migrated yet.
+  queue:
+    <<: *tekstacks
+    command: queue
+    depends_on: &migrated
+      <<: *prepared
+      app:
+        condition: service_healthy
+
+  scheduler:
+    <<: *tekstacks
+    command: scheduler
+    depends_on: *migrated
+
+  reverb:
+    <<: *tekstacks
+    profiles: [reverb]
+    command: reverb
+    depends_on: *migrated
+
+  mariadb:
+    image: mariadb:11.8
+    profiles: [mariadb, lite]
+    restart: unless-stopped
+    user: ${PUID:-1000}:${PGID:-1000}
+    environment:
+      MARIADB_DATABASE: tekstacks
+      MARIADB_USER: tekstacks
+      MARIADB_PASSWORD_FILE: /run/tekstacks/password
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - ${TEKSTACKS_DB:-${TEKSTACKS_DATA:-./data}/mysql}:/var/lib/mysql
+      - ${TEKSTACKS_DATA:-./data}/config/mariadb:/run/tekstacks:ro
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    depends_on: *prepared
+
+  redis:
+    image: redis:8-alpine
+    profiles: [redis]
+    restart: unless-stopped
+    user: ${PUID:-1000}:${PGID:-1000}
+    # The config file holds the password first boot generated, so it never shows in the process list.
+    command: [redis-server, /run/tekstacks/redis.conf, --appendonly, "yes", --dir, /data]
+    volumes:
+      - ${TEKSTACKS_DATA:-./data}/redis:/data
+      - ${TEKSTACKS_DATA:-./data}/config/redis:/run/tekstacks:ro
+    depends_on: *prepared

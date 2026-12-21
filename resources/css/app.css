@@ -1,0 +1,709 @@
+@import 'tailwindcss' source(none);
+/* Inter, served from this site (no font CDN). */
+@import '@fontsource-variable/inter';
+
+/* Filament components used outside a panel: support is required by all of them. */
+@import '../../vendor/filament/support/resources/css/index.css';
+@import '../../vendor/filament/actions/resources/css/index.css';
+@import '../../vendor/filament/forms/resources/css/index.css';
+@import '../../vendor/filament/infolists/resources/css/index.css';
+@import '../../vendor/filament/notifications/resources/css/index.css';
+@import '../../vendor/filament/schemas/resources/css/index.css';
+@import '../../vendor/filament/tables/resources/css/index.css';
+@import '../../vendor/filament/widgets/resources/css/index.css';
+
+/* Mosaic (Cruip) app theme: tokens, utility patterns and dark mode by class. */
+@import './additional-styles/utility-patterns.css' layer(components);
+
+/* Pages that packages under packages/ add render inside the app's own shells. */
+@source '../../packages/*/resources/views/**/*.blade.php';
+
+/* Base strategy only: the class strategy would generate its own .form-input
+   (white, square) after Mosaic's and override it. */
+@plugin '@tailwindcss/forms' {
+    strategy: base;
+}
+@plugin '@tailwindcss/typography';
+
+@custom-variant dark (&:is(.dark *));
+@custom-variant sidebar-expanded (&:is(.sidebar-expanded *));
+/* The desktop icon rail: the sidebar while it is collapsed. */
+@custom-variant sidebar-collapsed (&:not(.sidebar-expanded *));
+/* Camera controls (resources/js/device-camera.js): camera: shows a control only where this device's own camera may
+   open (a phone, a tablet or a phone sized window); camera:hidden hides Upload and "Use your phone" there. */
+@custom-variant camera (&:is(.device-camera *));
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+/* Livewire's Tailwind pagination renders WithPagination links (admin analytics events). */
+@source '../../vendor/livewire/livewire/src/Features/SupportPagination/views/*tailwind.blade.php';
+@source '../**/*.blade.php';
+@source '../**/*.js';
+/* PHP classes build markup with Tailwind classes (dashboard stacks, settings, Markdown, Filament extraAttributes). */
+@source '../../app/**/*.php';
+
+@theme {
+  --shadow-sm: 0 1px 1px 0 rgb(0 0 0 / 0.05), 0 1px 2px 0 rgb(0 0 0 / 0.02);
+
+  --color-gray-50: #f9fafb;
+  --color-gray-100: #f3f4f6;
+  --color-gray-200: #e5e7eb;
+  --color-gray-300: #bfc4cd;
+  --color-gray-400: #9ca3af;
+  --color-gray-500: #6b7280;
+  --color-gray-600: #4b5563;
+  --color-gray-700: #374151;
+  --color-gray-800: #1f2937;
+  --color-gray-900: #111827;
+  --color-gray-950: #030712;
+
+
+  --color-sky-50: #e3f3ff;
+  --color-sky-100: #d1ecff;
+  --color-sky-200: #b6e1ff;
+  --color-sky-300: #a0d7ff;
+  --color-sky-400: #7bc8ff;
+  --color-sky-500: #67bfff;
+  --color-sky-600: #56b1f3;
+  --color-sky-700: #3193da;
+  --color-sky-800: #1c71ae;
+  --color-sky-900: #124d79;
+  --color-sky-950: #0b324f;
+
+  --color-green-50: #d2ffe2;
+  --color-green-100: #b1fdcd;
+  --color-green-200: #8bf0b0;
+  --color-green-300: #67e294;
+  --color-green-400: #4bd37d;
+  --color-green-500: #3ec972;
+  --color-green-600: #34bd68;
+  --color-green-700: #239f52;
+  --color-green-800: #15773a;
+  --color-green-900: #0f5429;
+  --color-green-950: #0a3f1e;
+
+  --color-red-50: #ffe8e8;
+  --color-red-100: #ffd1d1;
+  --color-red-200: #ffb2b2;
+  --color-red-300: #ff9494;
+  --color-red-400: #ff7474;
+  --color-red-500: #ff5656;
+  --color-red-600: #fa4949;
+  --color-red-700: #e63939;
+  --color-red-800: #c52727;
+  --color-red-900: #941818;
+  --color-red-950: #600f0f;
+
+  --color-yellow-50: #fff2c9;
+  --color-yellow-100: #ffe7a0;
+  --color-yellow-200: #ffe081;
+  --color-yellow-300: #ffd968;
+  --color-yellow-400: #f7cd4c;
+  --color-yellow-500: #f0bb33;
+  --color-yellow-600: #dfad2b;
+  --color-yellow-700: #bc9021;
+  --color-yellow-800: #816316;
+  --color-yellow-900: #4f3d0e;
+  --color-yellow-950: #342809;
+
+  --font-inter: "Inter Variable", "Inter", sans-serif;
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.5715;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5;
+  --text-base--letter-spacing: -0.01em;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.5;
+  --text-lg--letter-spacing: -0.01em;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.5;
+  --text-xl--letter-spacing: -0.01em;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 1.33;
+  --text-2xl--letter-spacing: -0.01em;
+  --text-3xl: 1.88rem;
+  --text-3xl--line-height: 1.33;
+  --text-3xl--letter-spacing: -0.01em;
+  --text-4xl: 2.25rem;
+  --text-4xl--line-height: 1.25;
+  --text-4xl--letter-spacing: -0.02em;
+  --text-5xl: 3rem;
+  --text-5xl--line-height: 1.25;
+  --text-5xl--letter-spacing: -0.02em;
+  --text-6xl: 3.75rem;
+  --text-6xl--line-height: 1.2;
+  --text-6xl--letter-spacing: -0.02em;
+
+  --breakpoint-xs: 480px;
+}
+
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentColor);
+  }
+}
+[x-cloak] { display: none !important; }
+
+/* The theme toggle's icon follows html[data-theme-mode], set before first paint, so it never swaps after load. */
+[data-theme-icon] { display: none; }
+html:not([data-theme-mode]) [data-theme-icon="system"],
+html[data-theme-mode="system"] [data-theme-icon="system"],
+html[data-theme-mode="light"] [data-theme-icon="light"],
+html[data-theme-mode="dark"] [data-theme-icon="dark"] { display: block; }
+
+/*
+  Browser autofill paints its own background but keeps our text color, which
+  in dark mode gave white text on a white field. Keep our colors in both themes.
+*/
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--color-gray-800);
+    caret-color: var(--color-gray-800);
+    box-shadow: 0 0 0 1000px var(--color-white) inset;
+    transition: background-color 9999s ease-out 0s;
+}
+
+.dark input:-webkit-autofill,
+.dark input:-webkit-autofill:hover,
+.dark input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--color-gray-100);
+    caret-color: var(--color-gray-100);
+    box-shadow: 0 0 0 1000px var(--color-gray-900) inset;
+}
+
+/* Highlighted code sits in our own dark panel; the highlight.js theme should not draw a second box. */
+pre code.hljs {
+    background: transparent;
+    padding: 0;
+}
+
+/* Home's table cards (Tasks, Reaching end of life): a tinted header so each reads as its own card. */
+.home-card .fi-ta-ctn {
+    background-color: var(--color-white);
+}
+.dark .home-card .fi-ta-ctn {
+    background-color: var(--color-gray-800);
+}
+.home-card .fi-ta-header {
+    background-color: var(--color-blue-50);
+    border-start-start-radius: var(--radius-xl);
+    border-start-end-radius: var(--radius-xl);
+}
+.dark .home-card .fi-ta-header {
+    background-color: color-mix(in oklab, var(--color-blue-500) 12%, transparent);
+}
+.fi-ta-header-heading:has(> svg) {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.home-card .fi-ta-header-heading {
+    color: var(--color-blue-900);
+}
+.dark .home-card .fi-ta-header-heading {
+    color: var(--color-blue-100);
+}
+
+/* A table toolbar draws its actions group even when nothing in it shows (bulk actions wait for a selection, hidden by
+   x-cloak and then Alpine's display: none), and on a phone the empty group wraps onto a blank row above the search. */
+@media (width < 40rem) {
+    .fi-ta-header-toolbar > .fi-ta-actions:not(:has(> :not([x-cloak], [style*='display: none']))) {
+        display: none;
+    }
+}
+
+/* The admin Imports page draws Approve and Reject under each account on a phone, so the actions column goes there. */
+@media (width < 40rem) {
+    .fi-ta-cell:has(> .imports-row-actions),
+    .fi-ta-table:has(.imports-row-actions) .fi-ta-actions-header-cell {
+        display: none;
+    }
+}
+
+/* Side tabs (Settings) need room: on a phone they sit on top and wrap instead of squeezing the form. */
+@media (width < 48rem) {
+    .fi-sc-tabs.fi-vertical {
+        flex-direction: column;
+    }
+    .fi-sc-tabs.fi-vertical .fi-sc-tabs-tab.fi-active {
+        margin-inline-start: 0;
+    }
+    .fi-tabs.fi-vertical {
+        flex-direction: row;
+        flex-wrap: wrap;
+        overflow: visible;
+    }
+    .fi-tabs.fi-vertical.fi-contained {
+        border-inline-end-width: 0;
+        border-bottom-width: 1px;
+    }
+}
+
+/* The Markdown field (App\Forms\Components\MarkdownField, resources/js/markdown-editor/): CodeMirror in the app's
+   colors, light and dark, with the focus ring on the field rather than the text. */
+.ts-md .cm-editor {
+    min-height: 18rem;
+    border-bottom-left-radius: 0.5rem;
+    border-bottom-right-radius: 0.5rem;
+    color: var(--color-gray-950);
+    font-size: 0.9375rem;
+}
+.ts-md .cm-editor.cm-focused {
+    outline: none;
+}
+.ts-md .cm-scroller {
+    min-height: 18rem;
+    font-family: var(--font-sans);
+    line-height: 1.6;
+}
+.ts-md .cm-content {
+    padding: 0.75rem 0.25rem;
+    caret-color: var(--color-blue-600);
+}
+.ts-md .cm-line {
+    padding: 0 0.5rem;
+}
+.ts-md .cm-cursor {
+    border-left-color: var(--color-blue-600);
+}
+.ts-md .cm-selectionBackground,
+.ts-md .cm-focused .cm-selectionBackground,
+.ts-md .cm-content ::selection {
+    background: color-mix(in oklab, var(--color-blue-500) 22%, transparent) !important;
+}
+.ts-md .cm-placeholder {
+    color: var(--color-gray-400);
+}
+.ts-md .cm-selectionMatch {
+    background: color-mix(in oklab, var(--color-yellow-300) 35%, transparent);
+}
+.ts-md .tok-h1 { font-size: 1.5em; font-weight: 700; }
+.ts-md .tok-h2 { font-size: 1.3em; font-weight: 700; }
+.ts-md .tok-h3 { font-size: 1.15em; font-weight: 600; }
+.ts-md .tok-h4 { font-weight: 600; }
+.ts-md .tok-strong { font-weight: 700; }
+.ts-md .tok-em { font-style: italic; }
+.ts-md .tok-strike { text-decoration: line-through; }
+.ts-md .tok-link,
+.ts-md .tok-ref { color: var(--color-blue-600); }
+.ts-md .tok-ref { font-weight: 500; }
+.ts-md .tok-mark,
+.ts-md .tok-quote { color: var(--color-gray-500); }
+.ts-md .tok-mono,
+.ts-md .cm-code-line { font-family: var(--font-mono); font-size: 0.875em; }
+.ts-md .tok-mono { color: var(--color-rose-700); }
+.ts-md .cm-code-line { background: var(--color-gray-50); }
+.ts-md .cm-code-line .tok-mono { color: inherit; }
+.ts-md .tok-keyword { color: var(--color-violet-700); }
+.ts-md .tok-string { color: var(--color-emerald-700); }
+.ts-md .tok-comment { color: var(--color-gray-500); font-style: italic; }
+.ts-md .tok-number { color: var(--color-amber-700); }
+.ts-md .tok-name { color: var(--color-sky-700); }
+.ts-md .tok-type { color: var(--color-blue-700); }
+.ts-md .cm-panels { background: var(--color-gray-50); color: var(--color-gray-700); border-color: var(--color-gray-200); }
+.ts-md .cm-panels input,
+.ts-md .cm-panels button { font-size: 0.8125rem; }
+.ts-md .cm-panel.cm-search input[type=checkbox] { margin-right: 0.25rem; }
+.ts-md .cm-textfield { border-radius: 0.375rem; border: 1px solid var(--color-gray-300); background: var(--color-white); padding: 0.125rem 0.375rem; }
+.ts-md .cm-button { border-radius: 0.375rem; border: 1px solid var(--color-gray-300); background: var(--color-white); background-image: none; padding: 0.125rem 0.5rem; }
+.dark .ts-md .cm-editor { color: var(--color-gray-100); }
+.dark .ts-md .cm-content { caret-color: var(--color-blue-400); }
+.dark .ts-md .cm-cursor { border-left-color: var(--color-blue-400); }
+.dark .ts-md .cm-placeholder { color: var(--color-gray-500); }
+.dark .ts-md .tok-link,
+.dark .ts-md .tok-ref { color: var(--color-blue-400); }
+.dark .ts-md .tok-mark,
+.dark .ts-md .tok-quote { color: var(--color-gray-400); }
+.dark .ts-md .tok-mono { color: var(--color-rose-300); }
+.dark .ts-md .cm-code-line { background: rgb(255 255 255 / 0.04); }
+.dark .ts-md .tok-keyword { color: var(--color-violet-300); }
+.dark .ts-md .tok-string { color: var(--color-emerald-300); }
+.dark .ts-md .tok-comment { color: var(--color-gray-400); }
+.dark .ts-md .tok-number { color: var(--color-amber-300); }
+.dark .ts-md .tok-name { color: var(--color-sky-300); }
+.dark .ts-md .tok-type { color: var(--color-blue-300); }
+.dark .ts-md .cm-panels { background: var(--color-gray-800); color: var(--color-gray-200); border-color: rgb(255 255 255 / 0.1); }
+.dark .ts-md .cm-textfield,
+.dark .ts-md .cm-button { border-color: var(--color-gray-600); background: var(--color-gray-900); color: var(--color-gray-100); }
+.dark .ts-md .cm-selectionMatch { background: color-mix(in oklab, var(--color-yellow-300) 20%, transparent); }
+
+/* The [[ and / lists, drawn on the page body so the form never clips them. */
+body .cm-tooltip.cm-tooltip-autocomplete {
+    border: 0;
+    border-radius: 0.5rem;
+    background: var(--color-white);
+    box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 0 0 1px rgb(3 7 18 / 0.1);
+    padding: 0.25rem;
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+}
+body .cm-tooltip.cm-tooltip-autocomplete > ul {
+    max-width: min(28rem, 92vw);
+    font-family: var(--font-sans) !important;
+    max-height: 18rem;
+    min-width: 16rem;
+}
+body .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+    border-radius: 0.375rem;
+    padding: 0.375rem 0.625rem !important;
+    color: var(--color-gray-800);
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+}
+body .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+    background: var(--color-blue-50);
+    color: var(--color-gray-900);
+}
+body .cm-tooltip-autocomplete .cm-completionDetail {
+    font-style: normal;
+    font-size: 0.75rem;
+    color: var(--color-gray-500);
+}
+body .cm-tooltip.cm-completionInfo {
+    border: 0;
+    border-radius: 0.5rem;
+    background: var(--color-white);
+    box-shadow: 0 0 0 1px rgb(3 7 18 / 0.1);
+    color: var(--color-gray-600);
+    font-size: 0.8125rem;
+    padding: 0.375rem 0.625rem;
+}
+.dark body .cm-tooltip.cm-tooltip-autocomplete,
+.dark body .cm-tooltip.cm-completionInfo {
+    background: var(--color-gray-800);
+    box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.3), 0 0 0 1px rgb(255 255 255 / 0.1);
+    color: var(--color-gray-300);
+}
+.dark body .cm-tooltip.cm-tooltip-autocomplete > ul > li { color: var(--color-gray-100); }
+.dark body .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] { background: rgb(59 130 246 / 0.15); color: var(--color-white); }
+.dark body .cm-tooltip-autocomplete .cm-completionDetail { color: var(--color-gray-400); }
+
+/* Inline code in rendered Markdown (documentation, changes, previews): a quiet chip in the editor's inline code color,
+   instead of the typography plugin's bold text between literal backticks, which reads as unrendered Markdown. */
+.prose :where(code):not(:where(pre *)) {
+    border-radius: 0.375rem;
+    background-color: var(--color-gray-100);
+    padding: 0.125rem 0.375rem;
+    font-weight: 500;
+    color: var(--color-rose-700);
+}
+.prose :where(code):not(:where(pre *))::before,
+.prose :where(code):not(:where(pre *))::after {
+    content: none;
+}
+.dark .prose :where(code):not(:where(pre *)) {
+    background-color: color-mix(in oklab, var(--color-gray-700) 70%, transparent);
+    color: var(--color-rose-300);
+}
+
+/* The circuit map's street view (resources/js/circuit-map.js): each location a pin with its name, a red cross on a
+   disconnected circuit, popups and map controls in the app's colors, light and dark (after wheelingtrips.com's maps). */
+.circuit-map-marker {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    cursor: pointer;
+}
+.circuit-map-pin {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    border-radius: 9999px;
+    background: var(--color-blue-600);
+    color: var(--color-white);
+    border: 2px solid rgb(255 255 255 / 0.95);
+    box-shadow: 0 2px 6px rgb(15 23 42 / 0.35);
+    transition: transform 120ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+.circuit-map-marker:hover .circuit-map-pin {
+    transform: scale(1.12);
+}
+.dark .circuit-map-pin {
+    background: var(--color-blue-500);
+    border-color: var(--color-gray-900);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.6);
+}
+.circuit-map-label {
+    border-radius: 0.375rem;
+    background: rgb(255 255 255 / 0.92);
+    padding: 0.0625rem 0.375rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-gray-800);
+    white-space: nowrap;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+}
+.dark .circuit-map-label {
+    background: rgb(17 24 39 / 0.9);
+    color: var(--color-gray-100);
+}
+.circuit-map-cross {
+    font-size: 1.75rem;
+    font-weight: 700;
+    line-height: 1;
+    color: #dc2626;
+    text-shadow: 0 0 3px #fff, 0 0 3px #fff;
+    pointer-events: none;
+}
+.dark .circuit-map-cross {
+    color: #f87171;
+    text-shadow: 0 0 3px #111827, 0 0 3px #111827;
+}
+
+.maplibregl-popup.circuit-map-popup .maplibregl-popup-content {
+    background: var(--color-white);
+    color: var(--color-gray-800);
+    border: 1px solid var(--color-gray-200);
+    border-radius: 0.5rem;
+    padding: 0.625rem 0.75rem;
+    box-shadow: 0 6px 16px rgb(0 0 0 / 0.18);
+    font-family: inherit;
+}
+.maplibregl-popup.circuit-map-popup .maplibregl-popup-tip {
+    border-top-color: var(--color-white) !important;
+    border-bottom-color: var(--color-white) !important;
+}
+.maplibregl-popup.circuit-map-popup .maplibregl-popup-close-button {
+    color: var(--color-gray-400);
+    padding: 0 0.375rem;
+}
+.dark .maplibregl-popup.circuit-map-popup .maplibregl-popup-content {
+    background: var(--color-gray-800);
+    color: var(--color-gray-100);
+    border-color: var(--color-gray-700);
+    box-shadow: 0 6px 16px rgb(0 0 0 / 0.5);
+}
+.dark .maplibregl-popup.circuit-map-popup .maplibregl-popup-tip {
+    border-top-color: var(--color-gray-800) !important;
+    border-bottom-color: var(--color-gray-800) !important;
+}
+/* The location's image, when it has one, across the top of its popup. */
+.circuit-map-popup-image {
+    display: block;
+    width: 100%;
+    height: 7rem;
+    margin-bottom: 0.5rem;
+    border-radius: 0.375rem;
+    object-fit: cover;
+    background: var(--color-gray-100);
+}
+.dark .circuit-map-popup-image {
+    background: var(--color-gray-700);
+}
+.circuit-map-popup-title {
+    display: block;
+    padding-right: 1rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.25;
+}
+.circuit-map-popup-title:hover,
+.circuit-map-popup-line a:hover {
+    text-decoration: underline;
+}
+/* MapLibre focuses the popup's first link when it opens; a pointer click shows no ring, the keyboard a blue one. */
+.circuit-map-popup a:focus {
+    outline: none;
+}
+.circuit-map-popup a:focus-visible {
+    outline: 2px solid var(--color-blue-500);
+    outline-offset: 2px;
+    border-radius: 0.125rem;
+}
+.circuit-map-popup-subtitle {
+    margin-top: 0.125rem;
+    font-size: 0.6875rem;
+    color: var(--color-gray-500);
+}
+.circuit-map-popup-line {
+    margin-top: 0.375rem;
+    font-size: 0.75rem;
+    line-height: 1.35;
+}
+.circuit-map-popup-line a {
+    font-weight: 500;
+    color: var(--color-blue-600);
+}
+.dark .circuit-map-popup-line a {
+    color: var(--color-blue-400);
+}
+.circuit-map-popup-status {
+    color: var(--color-gray-500);
+}
+.circuit-map-popup-status.is-active { color: var(--color-green-600); }
+.circuit-map-popup-status.is-planned { color: var(--color-sky-600); }
+.circuit-map-popup-status.is-disconnected { color: var(--color-red-600); }
+.dark .circuit-map-popup-status.is-active { color: var(--color-green-400); }
+.dark .circuit-map-popup-status.is-planned { color: var(--color-sky-300); }
+.dark .circuit-map-popup-status.is-disconnected { color: var(--color-red-400); }
+
+/* MapLibre's controls (zoom and the map type switch) as one family in the app's colors. `.ts-map` is on
+   the map's container, so these win over MapLibre's own stylesheet, which loads after this one. */
+.ts-map .maplibregl-ctrl-group:not(:empty) {
+    background: rgb(255 255 255 / 0.95);
+    border: 1px solid var(--color-gray-200);
+    border-radius: 0.375rem;
+    box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+    overflow: hidden;
+}
+.ts-map .maplibregl-ctrl-group button:not(:disabled):hover {
+    background-color: var(--color-gray-100);
+}
+.ts-map .maplibregl-ctrl-group button + button {
+    border-top-color: var(--color-gray-200);
+}
+.dark .ts-map .maplibregl-ctrl-group:not(:empty) {
+    background: rgb(31 41 55 / 0.95);
+    border-color: var(--color-gray-700);
+}
+.dark .ts-map .maplibregl-ctrl-group button:not(:disabled):hover {
+    background-color: var(--color-gray-700);
+}
+.dark .ts-map .maplibregl-ctrl-group button + button {
+    border-top-color: var(--color-gray-700);
+}
+/* The zoom glyphs are dark images; invert only the glyph so the button keeps its own background. */
+.dark .ts-map .maplibregl-ctrl-group .maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon,
+.dark .ts-map .maplibregl-ctrl-group .maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon {
+    filter: invert(1) hue-rotate(180deg);
+}
+.dark .ts-map .maplibregl-ctrl-attrib {
+    background: rgb(31 41 55 / 0.8);
+    color: var(--color-gray-300);
+}
+.dark .ts-map .maplibregl-ctrl-attrib a {
+    color: var(--color-gray-200);
+}
+.dark .ts-map .maplibregl-ctrl-attrib-button {
+    filter: invert(1);
+}
+
+/* The map type switch (resources/js/maps/map-type-control.js): a row of text buttons, the active one blue. */
+.map-type-control {
+    display: flex;
+}
+.maplibregl-ctrl-group.map-type-control button {
+    width: auto;
+    height: auto;
+    padding: 0.375rem 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    color: var(--color-gray-700);
+}
+.maplibregl-ctrl-group.map-type-control button + button {
+    border-top: 0;
+    border-left: 1px solid var(--color-gray-200);
+}
+.dark .maplibregl-ctrl-group.map-type-control button {
+    color: var(--color-gray-200);
+}
+.dark .maplibregl-ctrl-group.map-type-control button + button {
+    border-left-color: var(--color-gray-700);
+}
+.maplibregl-ctrl-group.map-type-control button.is-active,
+.maplibregl-ctrl-group.map-type-control button.is-active:hover {
+    background-color: var(--color-blue-600);
+    color: var(--color-white);
+}
+.maplibregl-ctrl-group.map-type-control button:focus-visible {
+    outline: 2px solid var(--color-blue-500);
+    outline-offset: -2px;
+}
+
+/* Documentation pages' editor (App\Forms\Components\CrepeField, resources/js/doc-editor/): Crepe's classic theme in the
+   app's colors and type, light and dark, accent blue. Record links ([[name]]) are chips. */
+.ts-crepe .milkdown {
+    --crepe-color-background: transparent;
+    --crepe-color-on-background: var(--color-gray-950);
+    --crepe-color-surface: var(--color-white);
+    --crepe-color-surface-low: var(--color-gray-50);
+    --crepe-color-on-surface: var(--color-gray-800);
+    --crepe-color-on-surface-variant: var(--color-gray-500);
+    --crepe-color-outline: var(--color-gray-300);
+    --crepe-color-primary: var(--color-blue-600);
+    --crepe-color-secondary: var(--color-blue-50);
+    --crepe-color-on-secondary: var(--color-blue-900);
+    --crepe-color-inverse: var(--color-gray-800);
+    --crepe-color-on-inverse: var(--color-gray-50);
+    --crepe-color-inline-code: var(--color-rose-700);
+    --crepe-color-error: var(--color-red-600);
+    --crepe-color-hover: var(--color-gray-100);
+    --crepe-color-selected: color-mix(in oklab, var(--color-blue-500) 22%, transparent);
+    --crepe-color-inline-area: var(--color-gray-100);
+    --crepe-font-title: var(--font-sans);
+    --crepe-font-default: var(--font-sans);
+    --crepe-font-code: var(--font-mono);
+    --crepe-base-font-size: 0.9375rem;
+    border-radius: 0.5rem;
+}
+.ts-crepe .milkdown .ProseMirror {
+    min-height: 18rem;
+    padding: 1rem 1rem 1rem 3.5rem;
+    caret-color: var(--color-blue-600);
+}
+.ts-crepe .milkdown .ProseMirror:focus {
+    outline: none;
+}
+.ts-crepe .ts-ref {
+    display: inline-block;
+    border-radius: 0.375rem;
+    background: var(--color-blue-50);
+    padding: 0 0.375rem;
+    color: var(--color-blue-700);
+    font-weight: 500;
+    font-size: 0.9em;
+    line-height: 1.5;
+}
+.ts-crepe .ts-diagram-error {
+    color: var(--crepe-color-error);
+    font-family: var(--crepe-font-code);
+    font-size: 0.8125rem;
+    white-space: pre-wrap;
+}
+.ts-crepe .ts-ref.ProseMirror-selectednode {
+    outline: 2px solid var(--color-blue-600);
+}
+@media (max-width: 639px) {
+    .ts-crepe .milkdown .ProseMirror {
+        padding-left: 1rem;
+    }
+}
+.dark .ts-crepe .milkdown {
+    --crepe-color-on-background: var(--color-gray-100);
+    --crepe-color-surface: var(--color-gray-800);
+    --crepe-color-surface-low: var(--color-gray-900);
+    --crepe-color-on-surface: var(--color-gray-100);
+    --crepe-color-on-surface-variant: var(--color-gray-400);
+    --crepe-color-outline: var(--color-gray-600);
+    --crepe-color-primary: var(--color-blue-400);
+    --crepe-color-secondary: color-mix(in oklab, var(--color-blue-500) 20%, transparent);
+    --crepe-color-on-secondary: var(--color-blue-100);
+    --crepe-color-inverse: var(--color-gray-100);
+    --crepe-color-on-inverse: var(--color-gray-900);
+    --crepe-color-inline-code: var(--color-rose-300);
+    --crepe-color-error: var(--color-red-400);
+    --crepe-color-hover: color-mix(in oklab, var(--color-white) 8%, transparent);
+    --crepe-color-selected: color-mix(in oklab, var(--color-blue-500) 30%, transparent);
+    --crepe-color-inline-area: color-mix(in oklab, var(--color-white) 10%, transparent);
+}
+.dark .ts-crepe .milkdown .ProseMirror {
+    caret-color: var(--color-blue-400);
+}
+.dark .ts-crepe .ts-ref {
+    background: color-mix(in oklab, var(--color-blue-500) 20%, transparent);
+    color: var(--color-blue-300);
+}

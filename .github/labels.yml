@@ -1,0 +1,25 @@
+# The labels the issue forms apply and triage uses, each with its color and description.
+- name: bug
+  color: "d73a4a"
+  description: Something does not work as it should.
+- name: enhancement
+  color: "a2eeef"
+  description: A new feature or a change to one.
+- name: needs-triage
+  color: "fbca04"
+  description: Not yet read and sorted by a maintainer.
+- name: needs-info
+  color: "d876e3"
+  description: Waiting on the reporter for more detail.
+- name: duplicate
+  color: "cfd3d7"
+  description: Another issue covers this already.
+- name: wontfix
+  color: "ffffff"
+  description: Will not be worked on.
+- name: docker
+  color: "0e8a16"
+  description: Installed with Docker.
+- name: bare-metal
+  color: "5319e7"
+  description: Installed on bare metal.

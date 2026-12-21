@@ -1,0 +1,37 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search the existing discussions first. A bug or a feature request goes in
+        [Issues](https://github.com/TekStacks/TekStacks/issues), and a security problem is reported privately as
+        [SECURITY.md](https://github.com/TekStacks/TekStacks/blob/main/SECURITY.md) says.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What you want to know or get working.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The TekStacks version you run, shown at the bottom of Settings, or the image tag.
+      placeholder: 1.0.0
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options:
+        - Docker
+        - Bare metal
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you tried
+      description: The steps, commands or settings you used.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: Logs and screenshots help. Remove anything private from them first.

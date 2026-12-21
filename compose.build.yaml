@@ -1,0 +1,25 @@
+# Builds the TekStacks image from this source checkout instead of pulling the published one. Turn it on with
+# COMPOSE_FILE=compose.yaml:compose.https.yaml:compose.build.yaml in .env, then docker compose up -d --build.
+
+services:
+  prepare:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    pull_policy: build
+
+  # The other TekStacks containers run the image prepare builds.
+  prepare-reverb:
+    pull_policy: never
+
+  app:
+    pull_policy: never
+
+  queue:
+    pull_policy: never
+
+  scheduler:
+    pull_policy: never
+
+  reverb:
+    pull_policy: never
