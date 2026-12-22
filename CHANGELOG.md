@@ -5,6 +5,12 @@ Changed, Fixed, Removed and Security.
 
 ## Unreleased
 
+## v1.30.1 (2026-12-21)
+
+### Fixed
+
+- Tables with date columns open again on pages outside a company, such as platform administration added by an installed package.
+
 ## v1.30.0 (2026-12-21)
 
 ### Added

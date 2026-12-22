@@ -118,13 +118,17 @@ class SortableColumnFilters
 
     /**
      * From and to, both days and both included. A stored moment is compared from the start of the first day to the
-     * end of the last in the company's time zone; a stored day is compared as it is.
+     * end of the last in the company's time zone, or in UTC with no company; a stored day is compared as it is.
      */
     private static function dateFilter(Column $column, bool $inCompanyZone): Filter
     {
         $name = $column->getName();
         $label = (string) $column->getLabel();
-        $zone = fn (): string => $inCompanyZone ? (app(Tenancy::class)->tenant()->timezone ?: 'UTC') : 'UTC';
+        $zone = function () use ($inCompanyZone): string {
+            $tenancy = app(Tenancy::class);
+
+            return $inCompanyZone && $tenancy->initialized() ? ($tenancy->tenant()->timezone ?: 'UTC') : 'UTC';
+        };
 
         return Filter::make($name)->label($label)
             ->schema([
@@ -132,20 +136,24 @@ class SortableColumnFilters
                 DayPicker::make('until')->label($label.' to'),
             ])
             ->query(fn (Builder $query, array $data) => $query
-                ->when(self::day($data['from'] ?? null, $zone()), fn (Builder $q, Carbon $day) => $inCompanyZone
+                ->when(self::day($data['from'] ?? null, $zone), fn (Builder $q, Carbon $day) => $inCompanyZone
                     ? $q->where($q->qualifyColumn($name), '>=', $day->utc())
                     : $q->whereDate($q->qualifyColumn($name), '>=', $day->toDateString()))
-                ->when(self::day($data['until'] ?? null, $zone()), fn (Builder $q, Carbon $day) => $inCompanyZone
+                ->when(self::day($data['until'] ?? null, $zone), fn (Builder $q, Carbon $day) => $inCompanyZone
                     ? $q->where($q->qualifyColumn($name), '<', $day->addDay()->utc())
                     : $q->whereDate($q->qualifyColumn($name), '<=', $day->toDateString())))
             ->indicateUsing(fn (array $data): array => array_values(array_filter([
-                ($from = self::day($data['from'] ?? null, 'UTC')) ? "{$label} from {$from->format(self::SHOWN)}" : null,
-                ($until = self::day($data['until'] ?? null, 'UTC')) ? "{$label} to {$until->format(self::SHOWN)}" : null,
+                ($from = self::day($data['from'] ?? null, fn () => 'UTC')) ? "{$label} from {$from->format(self::SHOWN)}" : null,
+                ($until = self::day($data['until'] ?? null, fn () => 'UTC')) ? "{$label} to {$until->format(self::SHOWN)}" : null,
             ])));
     }
 
-    /** The start of the day picked, in the zone given, or null for anything that is not a real Y-m-d day. */
-    private static function day(mixed $value, string $zone): ?Carbon
+    /**
+     * The start of the day picked, in the zone given, or null for anything that is not a real Y-m-d day.
+     *
+     * @param  callable(): string  $zone  read only when a day is picked
+     */
+    private static function day(mixed $value, callable $zone): ?Carbon
     {
         if (! is_string($value)) {
             return null;
@@ -153,7 +161,7 @@ class SortableColumnFilters
 
         $value = substr($value, 0, 10);
         try {
-            $day = Carbon::createFromFormat('!Y-m-d', $value, $zone);
+            $day = Carbon::createFromFormat('!Y-m-d', $value, $zone());
         } catch (InvalidFormatException) {
             return null;
         }
