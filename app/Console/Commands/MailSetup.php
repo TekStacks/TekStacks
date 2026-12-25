@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Mail\MailEnvFile;
 use App\Mail\MailSettings;
 use App\Mail\MailSwitch;
+use App\Support\OutboundFailure;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
@@ -88,6 +89,8 @@ class MailSetup extends Command
                 fn ($message) => $message->to($to)->subject('TekStacks test message'),
             );
         } catch (Throwable $e) {
+            $smtp = (array) config('mail.mailers.smtp', []);
+            OutboundFailure::log('Test mail failed', $e, ['host' => $smtp['host'] ?? null, 'port' => $smtp['port'] ?? null], [$smtp['password'] ?? null]);
             $this->components->error('The settings are saved, but the test message failed: '.$e->getMessage());
 
             return self::FAILURE;

@@ -3,7 +3,9 @@
 namespace App\Mail;
 
 use App\Models\User;
+use App\Support\OutboundFailure;
 use Illuminate\Support\Facades\Mail;
+use Throwable;
 
 /**
  * The install's mail as it runs now, read from the configuration that .env or the server's environment sets, for
@@ -63,8 +65,15 @@ final class MailSettings
     /** Sends the short message to an address. Throws when the server refuses it. */
     public function sendTestTo(string $address, ?string $name = null): void
     {
-        Mail::raw('This is a test message from TekStacks. Mail from this install reaches you.', fn ($message) => $message
-            ->to($address, $name)
-            ->subject('TekStacks test message'));
+        try {
+            Mail::raw('This is a test message from TekStacks. Mail from this install reaches you.', fn ($message) => $message
+                ->to($address, $name)
+                ->subject('TekStacks test message'));
+        } catch (Throwable $e) {
+            $mailer = (array) config('mail.mailers.'.config('mail.default'), []);
+            OutboundFailure::log('Test mail failed', $e, ['host' => $mailer['host'] ?? null, 'port' => $mailer['port'] ?? null], [$mailer['password'] ?? null]);
+
+            throw $e;
+        }
     }
 }

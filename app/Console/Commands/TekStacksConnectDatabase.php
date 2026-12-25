@@ -7,6 +7,7 @@ use App\Install\InstallRecord;
 use App\Install\InstallState;
 use App\Install\InstallStepFailed;
 use App\Install\InstallSteps;
+use App\Support\OutboundFailure;
 use Illuminate\Console\Command;
 use Illuminate\Database\QueryException;
 use Illuminate\Validation\ValidationException;
@@ -37,6 +38,7 @@ class TekStacksConnectDatabase extends Command
             }
         } catch (QueryException $e) {
             if (($e->errorInfo[0] ?? null) !== self::NO_TABLE) {
+                OutboundFailure::log('Database connection failed', $e, ['host' => $settings['host'] ?? null, 'port' => (int) ($settings['port'] ?? 0)], [$settings['password'] ?? null]);
                 $this->error("Could not reach a database server at {$settings['host']}:{$settings['port']}, so the database was not set up. Restart the app once it is running.");
 
                 return self::FAILURE;

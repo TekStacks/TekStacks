@@ -178,6 +178,14 @@ final class OrganizationLists
         $entry->forceFill(['archived_at' => $archived ? now() : null])->save();
     }
 
+    /** Removes an entry, for an import undone before anything used it. */
+    public function delete(?Actor $actor, Location|Department|Accessory $entry): void
+    {
+        Authorize::to($actor, 'catalog.manage');
+
+        $entry->delete();
+    }
+
     /** @param  class-string<Location|Department|Accessory>  $model */
     private function validate(string $model, string $name, Location|Department|Accessory|null $except = null, bool $unique = true): void
     {

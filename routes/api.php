@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\DocUploadRequestController;
 use App\Http\Controllers\Api\EmployeeController;
 use App\Http\Controllers\Api\EquipmentController;
 use App\Http\Controllers\Api\FileController;
+use App\Http\Controllers\Api\IncomingUpdateController;
 use App\Http\Controllers\Api\LicenseController;
 use App\Http\Controllers\Api\LinkController;
 use App\Http\Controllers\Api\ListController;
@@ -323,6 +324,14 @@ ApiHost::routes(function () {
             Route::post('/{change}/done', 'done')->middleware('api.allows:changes.manage,change_log');
             Route::post('/{change}/rolled-back', 'rolledBack')->middleware('api.allows:changes.manage,change_log');
             Route::post('/{change}/cancel', 'cancel')->middleware('api.allows:changes.manage,change_log');
+        });
+
+        // Spreadsheet imports are started only in the app.
+        Route::controller(IncomingUpdateController::class)->prefix('incoming-updates')->middleware('api.allows:incoming.review')->group(function () {
+            Route::get('/', 'index');
+            Route::get('/{update}', 'show');
+            Route::post('/{update}/apply', 'apply');
+            Route::post('/{update}/reject', 'reject');
         });
 
         // A token's task is unassigned.

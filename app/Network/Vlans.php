@@ -67,11 +67,17 @@ final class Vlans
         });
     }
 
-    /** @param  list<int>  $locationIds */
+    /**
+     * Sets its locations, and marks it updated when they change.
+     *
+     * @param  list<int>  $locationIds
+     */
     private function place(Vlan $vlan, array $locationIds): void
     {
         $from = Placement::names($vlan->locations()->get());
-        $vlan->locations()->sync($locationIds);
+        if (array_merge(...array_values($vlan->locations()->sync($locationIds))) !== []) {
+            $vlan->touchQuietly();
+        }
         self::logLocations($vlan, $from, Placement::names($vlan->locations()->get()));
     }
 

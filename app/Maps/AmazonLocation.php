@@ -2,11 +2,13 @@
 
 namespace App\Maps;
 
+use App\Support\OutboundFailure;
 use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use RuntimeException;
 
 /**
  * Amazon Location Service: geocoding a location's address, and the street map's style, sprites, glyphs and tiles.
@@ -53,7 +55,7 @@ class AmazonLocation implements MapProvider
      *
      * @return array{0: float, 1: float}|null [latitude, longitude]
      *
-     * @throws RequestException|ConnectionException when Amazon cannot be reached or refuses, so a job tries again
+     * @throws RuntimeException when Amazon cannot be reached or refuses, so a job tries again; it never carries the key
      */
     public function geocode(string $address): ?array
     {
@@ -62,14 +64,31 @@ class AmazonLocation implements MapProvider
             return null;
         }
 
-        $response = Http::baseUrl("https://places.geo.{$this->region()}.amazonaws.com")
-            ->withQueryParameters(['key' => $this->key()])
-            ->acceptJson()->asJson()->timeout(10)
-            ->post('/v2/geocode', ['QueryText' => mb_substr($address, 0, 200), 'MaxResults' => 1, 'Language' => 'en'])
-            ->throw();
+        try {
+            $response = Http::baseUrl("https://places.geo.{$this->region()}.amazonaws.com")
+                ->withQueryParameters(['key' => $this->key()])
+                ->acceptJson()->asJson()->timeout(10)
+                ->post('/v2/geocode', ['QueryText' => mb_substr($address, 0, 200), 'MaxResults' => 1, 'Language' => 'en']);
+        } catch (ConnectionException $e) {
+            OutboundFailure::log('Geocoding failed', $e, ['region' => $this->region()], [$this->key()]);
 
+            throw new RuntimeException('Amazon Location could not be reached to geocode an address.');
+        }
+        if ($response->failed()) {
+            OutboundFailure::log('Geocoding failed', $response, ['region' => $this->region()], [$this->key()]);
+
+            throw new RuntimeException("Amazon Location refused to geocode an address ({$response->status()}).");
+        }
+
+        if (! is_array($response->json('ResultItems'))) {
+            OutboundFailure::log('Geocoding reply refused', $response, ['region' => $this->region()], [$this->key()]);
+
+            return null;
+        }
         $position = $response->json('ResultItems.0.Position');
         if (! is_array($position) || ! is_numeric($position[0] ?? null) || ! is_numeric($position[1] ?? null)) {
+            Log::info('Geocoding found no place', ['region' => $this->region()]);
+
             return null;
         }
 
@@ -116,8 +135,15 @@ class AmazonLocation implements MapProvider
 
         try {
             $response = Http::timeout(10)->withOptions(['allow_redirects' => false])->get($this->mapsHost().'/'.$encoded, $query);
-        } catch (ConnectionException) {
+        } catch (ConnectionException $e) {
+            OutboundFailure::log('Map request failed', $e, ['path' => $path], [$this->key()]);
+
             return ['status' => 502, 'type' => 'text/plain', 'body' => ''];
+        }
+        if ($response->status() === 404) {
+            Log::info('Map request found nothing', ['path' => $path]);
+        } elseif (! $response->successful()) {
+            OutboundFailure::log('Map request failed', $response, ['path' => $path], [$this->key()]);
         }
 
         $body = $response->body();

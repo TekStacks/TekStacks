@@ -2,8 +2,10 @@
 
 namespace App\Files;
 
+use App\Support\OutboundFailure;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
@@ -67,24 +69,35 @@ class RemoteImage
                     },
                 ])->connectTimeout(3)->timeout(10)->withHeaders(['Accept' => implode(', ', self::TYPES)])
                     ->withUserAgent('TekStacks image fetch')->get($current);
-            } catch (Throwable) {
-                throw $tooLarge ? self::tooLarge() : self::refuse('That address could not be reached in time.');
+            } catch (Throwable $e) {
+                if ($tooLarge) {
+                    throw self::refused($host, self::tooLarge());
+                }
+                OutboundFailure::log('Image fetch failed', $e, ['host' => $host]);
+
+                throw self::refuse('That address could not be reached in time.');
             }
 
             if ($response->redirect()) {
                 $next = (string) $response->header('Location');
-                throw_if($next === '', self::refuse('That address redirects nowhere.'));
+                if ($next === '') {
+                    throw self::refused($host, self::refuse('That address redirects nowhere.'));
+                }
                 $current = self::absolute($current, $next);
 
                 continue;
             }
 
-            throw_unless($response->successful(), self::refuse('That address answered '.$response->status().', not an image.'));
+            if (! $response->successful()) {
+                OutboundFailure::log('Image fetch failed', $response, ['host' => $host]);
 
-            return $this->keep($response->toPsrResponse(), (string) $response->header('Content-Type'));
+                throw self::refuse('That address answered '.$response->status().', not an image.');
+            }
+
+            return $this->keep($response->toPsrResponse(), (string) $response->header('Content-Type'), $host);
         }
 
-        throw self::refuse('That address redirects too many times.');
+        throw self::refused($host, self::refuse('That address redirects too many times.'));
     }
 
     /**
@@ -119,30 +132,40 @@ class RemoteImage
      * The body, up to the cap, as an upload for RecordPhotos, once its type is an image's by both header and bytes. The
      * caller removes the temporary file.
      */
-    private function keep(ResponseInterface $response, string $declared): UploadedFile
+    private function keep(ResponseInterface $response, string $declared, string $host): UploadedFile
     {
         $declared = strtolower(trim(explode(';', $declared)[0]));
-        throw_unless(in_array($declared, self::TYPES, true), self::refuse('That address is not an image (JPEG, PNG, WebP, GIF or HEIC).'));
+        if (! in_array($declared, self::TYPES, true)) {
+            throw self::refused($host, self::notAnImage());
+        }
         $length = $response->getHeaderLine('Content-Length');
-        throw_if($length !== '' && (int) $length > self::MAX_BYTES, self::tooLarge());
+        if ($length !== '' && (int) $length > self::MAX_BYTES) {
+            throw self::refused($host, self::tooLarge());
+        }
 
         $body = $response->getBody();
         $bytes = '';
         try {
             while (! $body->eof()) {
                 $bytes .= $body->read(65536);
-                throw_if(strlen($bytes) > self::MAX_BYTES, self::tooLarge());
+                if (strlen($bytes) > self::MAX_BYTES) {
+                    throw self::refused($host, self::tooLarge());
+                }
             }
         } catch (ValidationException $e) {
             throw $e;
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            OutboundFailure::log('Image fetch failed', $e, ['host' => $host]);
+
             throw self::refuse('That image could not be downloaded.');
         } finally {
             $body->close();
         }
 
         $sniffed = (new \finfo(FILEINFO_MIME_TYPE))->buffer($bytes) ?: '';
-        throw_unless(in_array($sniffed, self::TYPES, true), self::refuse('That address is not an image (JPEG, PNG, WebP, GIF or HEIC).'));
+        if (! in_array($sniffed, self::TYPES, true)) {
+            throw self::refused($host, self::notAnImage());
+        }
 
         $temp = tempnam(sys_get_temp_dir(), 'img');
         file_put_contents($temp, $bytes);
@@ -167,6 +190,19 @@ class RemoteImage
         $path = $parts['path'] ?? '/';
 
         return $origin.substr($path, 0, (int) strrpos($path, '/') + 1).$location;
+    }
+
+    private static function notAnImage(): ValidationException
+    {
+        return self::refuse('That address is not an image (JPEG, PNG, WebP, GIF or HEIC).');
+    }
+
+    /** Logs a reply refused after the host answered, with the host and the reason, then returns the refusal. */
+    private static function refused(string $host, ValidationException $refusal): ValidationException
+    {
+        Log::warning('Image fetch failed', ['host' => $host, 'reason' => $refusal->errors()['url'][0]]);
+
+        return $refusal;
     }
 
     private static function tooLarge(): ValidationException

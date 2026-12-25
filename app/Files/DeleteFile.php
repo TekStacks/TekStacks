@@ -7,8 +7,10 @@ use App\Auth\Actor;
 use App\Models\File;
 use App\Models\FileShare;
 use App\Models\User;
+use App\Support\OutboundFailure;
 use App\Tenancy\Tenancy;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -44,9 +46,14 @@ class DeleteFile
         $leftBehind = 0;
         foreach ($versions->whereNotNull('path')->groupBy('storage') as $storage => $group) {
             foreach ($group->pluck('path')->unique() as $path) {
+                $where = ['file' => $file->public_id, 'storage' => $storage, 'path' => $path];
                 try {
-                    $this->storage->disk($storage, $tenant)->delete([$path, RecordPhotos::thumb($path)]);
-                } catch (Throwable) {
+                    if ($this->storage->disk($storage, $tenant)->delete([$path, RecordPhotos::thumb($path)]) === false) {
+                        Log::warning('Stored file could not be removed', $where + ['error' => 'The store did not confirm the delete.']);
+                        $leftBehind++;
+                    }
+                } catch (Throwable $e) {
+                    OutboundFailure::log('Stored file could not be removed', $e, $where);
                     $leftBehind++;
                 }
             }

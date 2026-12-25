@@ -2,6 +2,7 @@
 
 namespace App\Mail\Ses;
 
+use App\Support\OutboundFailure;
 use Aws\Sns\Exception\InvalidSnsMessageException;
 use Aws\Sns\Message;
 use Aws\Sns\MessageValidator;
@@ -42,11 +43,16 @@ class SnsMessageVerifier
         }
 
         try {
-            return Http::timeout(10)->withOptions(['allow_redirects' => false])->get($url)->successful();
+            $response = Http::timeout(10)->withOptions(['allow_redirects' => false])->get($url);
         } catch (\Throwable $e) {
-            Log::error('SNS subscription confirmation failed', ['error' => $e->getMessage()]);
+            Log::error('SNS subscription confirmation failed', ['host' => $host] + OutboundFailure::cause($e));
 
             return false;
         }
+        if (! $response->successful()) {
+            Log::error('SNS subscription confirmation failed', ['host' => $host] + OutboundFailure::cause($response));
+        }
+
+        return $response->successful();
     }
 }

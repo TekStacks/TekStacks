@@ -53,6 +53,8 @@ class User extends Authenticatable implements Actor, MustVerifyEmail, PasskeyUse
         'password',
     ];
 
+    protected $attributes = ['incoming_digest' => true];
+
     protected $hidden = [
         'calendar_token_hash',
         'password',
@@ -72,6 +74,7 @@ class User extends Authenticatable implements Actor, MustVerifyEmail, PasskeyUse
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
             'equipment_reminders' => 'boolean',
+            'incoming_digest' => 'boolean',
             'equipment_reminded_on' => 'date',
             'deactivated_at' => 'datetime',
             'pending_email_expires_at' => 'datetime',

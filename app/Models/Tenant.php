@@ -149,6 +149,22 @@ class Tenant extends Model
         return $this->assetFieldMode($field) !== 'hidden';
     }
 
+    /**
+     * The company's default field for the equipment form: the chosen one while it shows, else Serial number, else the
+     * first field that shows. Null when every one is hidden.
+     */
+    public function defaultAssetField(): ?string
+    {
+        $shown = array_values(array_filter(array_keys(self::CONFIGURABLE_ASSET_FIELDS), fn ($f) => $this->showsAssetField($f)));
+        $chosen = $this->settings['default_asset_field'] ?? null;
+
+        return match (true) {
+            in_array($chosen, $shown, true) => $chosen,
+            in_array('serial_number', $shown, true) => 'serial_number',
+            default => $shown[0] ?? null,
+        };
+    }
+
     /** @return list<string> */
     public function requiredAssetFields(): array
     {

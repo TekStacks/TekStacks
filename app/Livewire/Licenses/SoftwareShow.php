@@ -11,8 +11,11 @@ use App\Models\Employee;
 use App\Models\License;
 use App\Models\LicenseSeat;
 use App\Models\Software;
+use App\Models\User;
 use App\Models\VirtualMachine;
+use App\Renewals\ReminderList;
 use App\Tenancy\OrganizationScope;
+use App\Tenancy\Tenancy;
 use App\Writes\Conflict;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
@@ -109,8 +112,39 @@ class SoftwareShow extends Component implements HasActions, HasSchemas
     public function remindMeAction(): Action
     {
         return Action::make('remindMe')->color('gray')->size('sm')->link()
+            ->hidden(fn (array $arguments) => $this->license($arguments)->reminders_off || ReminderList::for($this->software->organization)->includes(auth()->user()))
             ->label(fn (array $arguments) => $this->license($arguments)->subscribers()->whereKey(auth()->id())->exists() ? 'Stop reminding me' : 'Remind me')
             ->action(fn (array $arguments) => app(Licenses::class)->remindMe(auth()->user(), $license = $this->license($arguments), ! $license->subscribers()->whereKey(auth()->id())->exists()));
+    }
+
+    public function chooseSubscribersAction(): Action
+    {
+        return Action::make('chooseSubscribers')->label('Choose people')->color('gray')->size('sm')->link()
+            ->visible(fn (array $arguments) => $this->canManage() && ! $this->license($arguments)->reminders_off)
+            ->schema([Select::make('users')->label('Reminded')->multiple()->searchable()
+                ->options(fn () => User::whereNull('deactivated_at')->orderBy('name')->get()->filter->can('licenses.view')->pluck('name', 'public_id'))
+                ->publicIds(User::class)])
+            ->fillForm(fn (array $arguments) => ['users' => $this->license($arguments)->subscribers->filter->isActive()->modelKeys()])
+            ->action(function (array $data, array $arguments) {
+                app(Licenses::class)->subscribers(auth()->user(), $this->license($arguments), $data['users'] ?? []);
+                Notification::make()->title('Saved')->success()->send();
+            });
+    }
+
+    public function remindersAction(): Action
+    {
+        return Action::make('reminders')->color('gray')->size('sm')->link()
+            ->visible(fn () => $this->canManage())
+            ->label(fn (array $arguments) => $this->license($arguments)->reminders_off ? 'Turn reminders on' : 'Turn reminders off')
+            ->requiresConfirmation(fn (array $arguments) => ! $this->license($arguments)->reminders_off)
+            ->modalHeading('Turn reminders off for this license?')
+            ->modalDescription(fn () => 'Nobody is reminded of it, not even '.ReminderList::for($this->software->organization)->whose().' list. Turning them back on reminds the same people again.')
+            ->modalSubmitActionLabel('Turn reminders off')
+            ->action(function (array $arguments) {
+                $license = $this->license($arguments);
+                app(Licenses::class)->reminders(auth()->user(), $license, $license->reminders_off);
+                Notification::make()->title($license->reminders_off ? 'Reminders off' : 'Reminders on')->success()->send();
+            });
     }
 
     public function deleteLicenseAction(): Action
@@ -191,9 +225,10 @@ class SoftwareShow extends Component implements HasActions, HasSchemas
 
     public function render(): View
     {
-        $licenses = $this->software->licenses()->with(['vendor', 'assignments.employee', 'assignments.asset.manufacturer', 'assignments.virtualMachine'])->withCount('assignments')
+        $licenses = $this->software->licenses()->with(['vendor', 'subscribers', 'assignments.employee', 'assignments.asset.manufacturer', 'assignments.virtualMachine'])->withCount('assignments')
             ->orderByRaw("status = 'cancelled'")->orderBy('expires_on')->get();
 
-        return view('livewire.licenses.show', ['licenses' => $licenses, 'canManage' => $this->canManage()])->title($this->software->name);
+        return view('livewire.licenses.show', ['licenses' => $licenses, 'canManage' => $this->canManage(), 'reminderList' => $list = ReminderList::for($this->software->organization),
+            'listedMe' => $list->includes(auth()->user()), 'remindersOn' => (bool) (app(Tenancy::class)->tenant()->settings['service_reminders'] ?? false)])->title($this->software->name);
     }
 }

@@ -33,7 +33,7 @@ class Organization extends Model
 
     protected function casts(): array
     {
-        return ['qr_settings' => 'array'];
+        return ['qr_settings' => 'array', 'reminder_list' => 'array'];
     }
 
     protected static function booted(): void

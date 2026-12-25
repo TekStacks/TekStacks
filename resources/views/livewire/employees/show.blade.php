@@ -8,6 +8,11 @@
         'Department' => $employee->department?->name,
         'Client' => app(\App\Tenancy\Tenancy::class)->tenant()->managesClients() ? $employee->organization?->name : null,
     ], filled(...));
+    // Where each imported detail came from and when, by its label. The desk phone has one only when each part it shows does.
+    $deskParts = array_keys(array_filter(['phone' => $employee->phone, 'extension' => $employee->extension], filled(...)));
+    $deskOrigin = $deskParts !== [] && array_diff($deskParts, array_keys($origins)) === [] ? $origins[$deskParts[0]] : null;
+    $detailOrigins = ['Email' => $origins['email'] ?? null, 'Desk phone' => $deskOrigin, 'Mobile' => $origins['mobile'] ?? null,
+        'Job title' => $origins['job_title'] ?? null, 'Location' => $origins['location'] ?? null, 'Department' => $origins['department'] ?? null];
     $equipment = fn ($custody) => trim(($custody->asset?->manufacturer?->name ?? '').' '.($custody->asset?->model ?? '')) ?: ($custody->asset?->type?->name ?? 'Equipment');
 @endphp
 
@@ -21,6 +26,9 @@
                 @if ($employee->is_contractor)<span class="rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">Contractor</span>@endif
                 @unless ($employee->account_enabled)<span class="rounded bg-gray-200 px-1.5 py-0.5 text-xs text-gray-700 dark:bg-gray-700 dark:text-gray-300">Left</span>@endunless
             </p>
+            @if ($origins['name'] ?? null)
+                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Name {{ lcfirst($origins['name']) }}</p>
+            @endif
         </div>
         @if ($employee->account_enabled && auth()->user()->can('create', \App\Models\Asset::class) && auth()->user()->can('assets.assign'))
             <x-filament::button tag="a" href="{{ route('assets.create', ['for' => $employee->public_id]) }}">Add equipment for {{ \Illuminate\Support\Str::before($employee->name, ' ') }}</x-filament::button>
@@ -35,6 +43,9 @@
                     <div>
                         <dt class="text-xs text-gray-500 dark:text-gray-400">{{ $label }}</dt>
                         <dd class="text-sm">{{ $value }}</dd>
+                        @if ($detailOrigins[$label] ?? null)
+                            <dd class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{{ $detailOrigins[$label] }}</dd>
+                        @endif
                     </div>
                 @empty
                     <p class="text-sm text-gray-500">Nothing recorded yet.</p>

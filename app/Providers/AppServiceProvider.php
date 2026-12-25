@@ -38,6 +38,7 @@ use App\Http\Middleware\EnsureUserBelongsToTenant;
 use App\Http\Middleware\ResolveTenant;
 use App\Http\Resources\ActorResolver;
 use App\Http\Resources\RequestActor;
+use App\Imports\Sources;
 use App\Install\InstallWindow;
 use App\Listeners\AuditAuthEvents;
 use App\Livewire\Synthesizers\PublicIdModelSynth;
@@ -52,6 +53,9 @@ use App\Modules\ScheduleRegistry;
 use App\Monitoring\ScheduleHeartbeats;
 use App\Navigation\NavigationRegistry;
 use App\Notifications\NotificationTargets;
+use App\Services\Checks\Mail\SmtpCheck;
+use App\Services\Checks\Mail\SmtpProbe;
+use App\Services\Checks\Mail\StreamSmtpProbe;
 use App\Slots\SlotRegistry;
 use App\Support\LinkToken;
 use App\Support\PublicIds;
@@ -81,6 +85,8 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
+use Iodev\Whois\Loaders\ILoader;
+use Iodev\Whois\Loaders\SocketLoader;
 use Laravel\Horizon\Console\HorizonCommand;
 use Livewire\Livewire;
 
@@ -109,6 +115,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(SlotRegistry::class);
         $this->app->singleton(SignInRedirects::class);
         $this->app->singleton(PermissionRegistry::class);
+        $this->app->singleton(Sources::class);
         $this->app->singleton(FeatureRegistry::class);
         $this->app->singleton(DemoRegistry::class);
         $this->app->singleton(OwnedDataRegistry::class);
@@ -138,6 +145,12 @@ class AppServiceProvider extends ServiceProvider
             : new GitRelease(base_path()));
 
         $this->app->bind(ActorResolver::class, RequestActor::class);
+
+        // Port 43 WHOIS for domain checks, giving up after 15 seconds.
+        $this->app->bind(ILoader::class, fn () => new SocketLoader(15));
+
+        // Port 25 for the mail check, each server's whole conversation within its budget.
+        $this->app->bind(SmtpProbe::class, fn () => new StreamSmtpProbe(SmtpCheck::BUDGET));
 
         // Street maps and geocoding: OpenStreetMap when chosen, else Amazon Location with its private key, else none
         // (the circuit map is the schematic).

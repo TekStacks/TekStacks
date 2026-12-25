@@ -6,6 +6,7 @@ use App\Install\DowngradeCheck;
 use App\Install\InstallEnvFile;
 use App\Install\InstallState;
 use App\Modules\CoreVersion;
+use App\Support\OutboundFailure;
 use App\Update\ReleaseSource;
 use Illuminate\Console\Command;
 use Illuminate\Filesystem\Filesystem;
@@ -62,6 +63,7 @@ class TekStacksUpdate extends Command
             $this->step('php artisan optimize', $this->artisan('optimize'));
             $this->step('php artisan queue:restart', $this->artisan('queue:restart'));
         } catch (RuntimeException $e) {
+            OutboundFailure::log('TekStacks update failed', $e, ['version' => $version ?? 'latest']);
             $this->components->error($e->getMessage());
             $this->line("The backup taken before the update: {$backup}");
 

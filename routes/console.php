@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Schedule;
 
 Schedule::command('model:prune', ['--model' => [SignInCode::class, PhoneHandOff::class, UserNotification::class, InboxMessage::class]])->hourly()->withoutOverlapping()->onOneServer();
 Schedule::command('exports:prune')->hourly()->withoutOverlapping()->onOneServer();
+Schedule::command('incoming:prune')->daily()->withoutOverlapping()->onOneServer();
 Schedule::call(fn () => ChunkedUploads::prune())->daily()->name('prune-upload-chunks');
 
 if (Demo::active()) {
@@ -37,6 +38,7 @@ Schedule::command('services:check')->dailyAt('05:30')->withoutOverlapping()->onO
 Schedule::command('services:remind')->dailyAt('13:00')->withoutOverlapping()->onOneServer()->heartbeat('services-remind');
 Schedule::command('equipment:remind')->dailyAt('13:05')->withoutOverlapping()->onOneServer();
 Schedule::command('loans:remind')->dailyAt('13:15')->withoutOverlapping()->onOneServer();
+Schedule::command('incoming:digest')->dailyAt('13:20')->withoutOverlapping()->onOneServer();
 Schedule::command('locations:geocode')->hourlyAt(35)->withoutOverlapping()->onOneServer();
 // Community's nightly archive, keeping the last seven; an Admin turns it off in Settings, Backups. The switch is
 // read when the scheduler runs, never here, so artisan still starts before the database is set up. A package that backs

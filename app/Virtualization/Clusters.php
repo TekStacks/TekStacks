@@ -51,6 +51,14 @@ final class Clusters
         return $cluster;
     }
 
+    /** Removes a cluster, for an import undone before anything used it. */
+    public function delete(?Actor $actor, Cluster $cluster): void
+    {
+        Authorize::to($actor, 'network.manage');
+
+        $cluster->delete();
+    }
+
     /**
      * Makes a server or storage with a hypervisor one of the cluster's hosts; virtual machines on it as a standalone
      * host join too.

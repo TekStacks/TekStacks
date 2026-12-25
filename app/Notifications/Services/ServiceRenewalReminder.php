@@ -13,7 +13,7 @@ class ServiceRenewalReminder extends Notification implements KeptInInbox
 {
     use Greets;
 
-    public function __construct(public readonly Service $service, public readonly Tenant $tenant, public readonly string $client) {}
+    public function __construct(public readonly Service $service, public readonly Tenant $tenant, public readonly string $client, public readonly bool $listed = false, public readonly string $whose = "your company's") {}
 
     /** @return list<string> */
     public function via(object $notifiable): array
@@ -38,6 +38,8 @@ class ServiceRenewalReminder extends Notification implements KeptInInbox
         }
 
         return $mail->action('Open the service', $this->tenant->url('/services/'.$service->public_id))
-            ->line("You are on this service's reminder list. To stop, open it and choose Stop reminding me.");
+            ->line($this->listed
+                ? "You are on {$this->whose} list for renewal reminders. An Admin can change it in Settings, Renewal reminders."
+                : "You are on this service's reminder list. To stop, open it and choose Stop reminding me.");
     }
 }

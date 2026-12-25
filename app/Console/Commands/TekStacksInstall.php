@@ -16,6 +16,7 @@ use App\Install\InstallToken;
 use App\Install\Preflight;
 use App\Install\RecordInstallState;
 use App\Models\Tenant;
+use App\Support\OutboundFailure;
 use Illuminate\Console\Command;
 use Illuminate\Support\Env;
 use Illuminate\Validation\ValidationException;
@@ -125,7 +126,9 @@ class TekStacksInstall extends Command
 
         try {
             $name = (string) (Tenant::query()->oldest('id')->value('name') ?? config('app.name'));
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            $settings = (array) config('database.connections.'.config('database.default'));
+            OutboundFailure::log('Database connection failed', $e, ['host' => $settings['host'] ?? null, 'port' => (int) ($settings['port'] ?? 0)], [$settings['password'] ?? null]);
             $this->error('The database cannot be reached, so the seal can be neither checked nor cleared. Fix the database settings in .env, then try again.');
 
             return false;

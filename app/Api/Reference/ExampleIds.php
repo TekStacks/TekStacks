@@ -18,6 +18,7 @@ use App\Models\DocPage;
 use App\Models\DocUploadRequest;
 use App\Models\Employee;
 use App\Models\File;
+use App\Models\IncomingUpdate;
 use App\Models\Lag;
 use App\Models\License;
 use App\Models\Link;
@@ -110,6 +111,8 @@ final class ExampleIds
             'step' => $checklist?->items()->orderBy('position')->value('public_id'),
             'change' => $first(Change::class)?->public_id,
             'task' => $first(Task::class)?->public_id,
+            // The demo company has none: an id of the right shape, so the example reads true.
+            'update' => $first(IncomingUpdate::class)?->public_id ?? 'inc_Qm7Tz2KpWx',
         ];
 
         return new self(array_filter($ids, fn ($id) => $id !== null));

@@ -14,6 +14,7 @@ use App\Livewire\Dashboard\Tasks;
 use App\Models\Asset;
 use App\Models\AssetField;
 use App\Models\AssetTagSeries;
+use App\Models\FieldOrigin;
 use App\Models\Tenant;
 use App\Slots\Slot;
 use App\Slots\SlotRegistry;
@@ -251,6 +252,7 @@ class AssetShow extends Component implements HasActions, HasSchemas
 
         return view('livewire.assets.show', [
             'timeline' => $this->timeline(),
+            'origins' => FieldOrigin::of('assets', $this->asset),
             'sections' => app(SlotRegistry::class)->sections([Slot::AssetPage], auth()->user(), app(Tenancy::class)->tenant()),
         ])
             ->title($this->asset->asset_tag ?: ($this->asset->model ?: 'Equipment'));

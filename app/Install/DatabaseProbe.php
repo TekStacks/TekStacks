@@ -2,6 +2,7 @@
 
 namespace App\Install;
 
+use App\Support\OutboundFailure;
 use PDO;
 use PDOException;
 
@@ -26,6 +27,8 @@ class DatabaseProbe
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             ]);
         } catch (PDOException $e) {
+            OutboundFailure::log('Installer database check failed', $e, ['host' => $host, 'port' => $port, 'database' => $database, 'username' => $username], [$password]);
+
             throw new InstallStepFailed($this->explain($e, $host, $port, $database));
         }
     }

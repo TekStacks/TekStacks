@@ -48,6 +48,7 @@ final class UrlParameters extends Strategy
         'step' => 'The step\'s id (`cki_...`).',
         'change' => 'The change\'s id (`chg_...`).',
         'task' => 'The task\'s id (`tsk_...`).',
+        'update' => 'The incoming update\'s id (`inc_...`).',
         'location' => 'The location\'s id (`loc_...`).',
         'department' => 'The department\'s id (`dep_...`).',
         'accessory' => 'The accessory\'s id (`acc_...`).',

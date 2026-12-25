@@ -4,6 +4,7 @@ namespace App\Install;
 
 use App\Audit\Audit;
 use App\Modules\CoreVersion;
+use App\Support\OutboundFailure;
 use App\Tenancy\SingleTenantResolver;
 use App\Tenancy\TenantResolver;
 use Illuminate\Support\Facades\Http;
@@ -64,19 +65,24 @@ class ReleaseCheck
             return;
         }
 
+        $url = (string) config('install.release_check_url');
+        $where = ['host' => (string) parse_url($url, PHP_URL_HOST)];
         try {
-            $latest = Http::withHeaders(['User-Agent' => 'TekStacks'])
+            $response = Http::withHeaders(['User-Agent' => 'TekStacks'])
                 ->timeout(self::TIMEOUT_SECONDS)
                 ->connectTimeout(self::TIMEOUT_SECONDS)
                 ->withoutRedirecting()
                 ->asJson()
-                ->post((string) config('install.release_check_url'), ['version' => $this->core->version])
-                ->json('version');
-        } catch (Throwable) {
+                ->post($url, ['version' => $this->core->version]);
+        } catch (Throwable $e) {
+            OutboundFailure::log('Release check failed', $e, $where);
+
             return;
         }
-
+        $latest = $response->successful() ? $response->json('version') : null;
         if (! is_string($latest) || ! preg_match('/\A\d{1,6}\.\d{1,6}\.\d{1,6}\z/', $latest)) {
+            OutboundFailure::log('Release check failed', $response, $where);
+
             return;
         }
 

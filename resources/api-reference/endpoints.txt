@@ -34,6 +34,8 @@ GET v1/files
 GET v1/files/{file}
 GET v1/files/{file}/download
 GET v1/files/{file}/versions
+GET v1/incoming-updates
+GET v1/incoming-updates/{update}
 GET v1/licenses
 GET v1/licenses/{license}
 GET v1/licenses/{license}/seats
@@ -166,6 +168,8 @@ POST v1/equipment/{asset}/unrack
 POST v1/files/{file}/archive
 POST v1/files/{file}/unarchive
 POST v1/files/{file}/versions/{version}/restore
+POST v1/incoming-updates/{update}/apply
+POST v1/incoming-updates/{update}/reject
 POST v1/licenses/{license}/seats
 POST v1/licenses/{license}/seats/{seat}/take-back
 POST v1/links

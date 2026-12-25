@@ -92,6 +92,14 @@ final class Links
         return $link;
     }
 
+    /** Removes a link and the stars on it, for an import undone before anything used it. */
+    public function delete(?Actor $actor, Link $link): void
+    {
+        Authorize::to($actor, 'links.manage');
+
+        $link->delete();
+    }
+
     /** A person's own star on a link they can see, for their dashboard. */
     public function star(User $user, Link $link, bool $starred = true): void
     {

@@ -4,12 +4,14 @@ namespace App\Auth\Oidc;
 
 use App\Models\OidcSettings;
 use App\Models\User;
+use App\Support\OutboundFailure;
 use Firebase\JWT\BeforeValidException;
 use Firebase\JWT\ExpiredException;
 use Firebase\JWT\JWK;
 use Firebase\JWT\JWT;
 use Firebase\JWT\SignatureInvalidException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -89,6 +91,9 @@ final class OidcFlow
             throw new OidcRefused("TekStacks could not reach {$label}. Try again, or ask your administrator.", 'token_unreachable');
         }
         $idToken = $response->json('id_token');
+        if ($response->successful() && ! is_string($idToken)) {
+            Log::warning('OIDC token reply had no sign in token', ['host' => parse_url((string) $document['token_endpoint'], PHP_URL_HOST), 'status' => $response->status()]);
+        }
         if (! $response->successful() || ! is_string($idToken)) {
             throw new OidcRefused("{$label} did not return a sign in token. Try again, or ask your administrator.", 'token_missing');
         }
@@ -108,23 +113,39 @@ final class OidcFlow
     private function verify(string $idToken, OidcSettings $settings, array $document, string $nonce): array
     {
         $refuse = fn (string $reason) => new OidcRefused('Your sign in could not be checked. Try again, or ask your administrator.', $reason);
+        $host = (string) parse_url($settings->issuer_url, PHP_URL_HOST);
+        $reject = function (string $reason) use ($refuse, $host) {
+            Log::warning('OIDC sign in token refused', ['host' => $host, 'reason' => $reason]);
 
+            return $refuse($reason);
+        };
+
+        $jwksUri = (string) $document['jwks_uri'];
         try {
-            $keys = $this->discovery->get((string) $document['jwks_uri'])->json();
+            $reply = $this->discovery->get($jwksUri);
         } catch (OidcUnavailable) {
             throw $refuse('keys_unreachable');
         }
         try {
-            JWT::$leeway = self::LEEWAY_SECONDS;
-            $claims = (array) JWT::decode($idToken, JWK::parseKeySet(self::rsaKeys($keys), 'RS256'));
-        } catch (SignatureInvalidException) {
-            throw $refuse('signature');
-        } catch (ExpiredException) {
-            throw $refuse('expired');
-        } catch (BeforeValidException) {
-            throw $refuse('not_yet_valid');
-        } catch (Throwable) {
+            $keys = JWK::parseKeySet(self::rsaKeys($reply->json()), 'RS256');
+        } catch (Throwable $e) {
+            if ($reply->successful()) {
+                OutboundFailure::log('OIDC signing keys refused', $reply, ['host' => (string) parse_url($jwksUri, PHP_URL_HOST), 'reason' => $e->getMessage()]);
+            }
+
             throw $refuse('token_invalid');
+        }
+        try {
+            JWT::$leeway = self::LEEWAY_SECONDS;
+            $claims = (array) JWT::decode($idToken, $keys);
+        } catch (SignatureInvalidException) {
+            throw $reject('signature');
+        } catch (ExpiredException) {
+            throw $reject('expired');
+        } catch (BeforeValidException) {
+            throw $reject('not_yet_valid');
+        } catch (Throwable) {
+            throw $reject('token_invalid');
         }
 
         $audiences = is_array($claims['aud'] ?? null) ? $claims['aud'] : [$claims['aud'] ?? null];
@@ -137,7 +158,7 @@ final class OidcFlow
         ];
         foreach ($checks as $reason => $passed) {
             if (! $passed) {
-                throw $refuse($reason);
+                throw $reject($reason);
             }
         }
 

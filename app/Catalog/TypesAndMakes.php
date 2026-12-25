@@ -49,6 +49,17 @@ final class TypesAndMakes
         $entry->archiveHere($archived);
     }
 
+    /** Removes the company's own entry, for an import undone before anything used it. A built in one is never removed. */
+    public function delete(?Actor $actor, AssetType|Manufacturer $entry): void
+    {
+        Authorize::to($actor, 'catalog.manage');
+        if ($entry->isBuiltIn()) {
+            throw new Conflict('A built in entry cannot be deleted.');
+        }
+
+        $entry->delete();
+    }
+
     /** Points every use of $from at $into and removes $from. Returns how much equipment moved. */
     public function merge(?Actor $actor, AssetType|Manufacturer $from, AssetType|Manufacturer $into): int
     {

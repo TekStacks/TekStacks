@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Files\FileDisks;
+use App\Support\OutboundFailure;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -35,6 +36,7 @@ class CheckFileStorage extends Command
                 $this->info("{$disk}: works ({$where})");
             } catch (\Throwable $e) {
                 $failed = true;
+                OutboundFailure::log('File storage check failed', $e, ['disk' => $disk, 'where' => $where], [$config['secret'] ?? null]);
                 $this->error("{$disk}: failed ({$where}): ".$e->getMessage());
             }
         }

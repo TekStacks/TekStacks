@@ -2,6 +2,8 @@
 
 namespace App\Install;
 
+use Illuminate\Support\Facades\Log;
+
 /**
  * The installer's guard on the hosts it connects to. The connection test opens a real socket to a host the token holder types, so a host that is, or resolves to, a link-local or cloud
  * metadata address is refused before any connection: 169.254.0.0/16, fe80::/10, AWS's fd00:ec2::254, Alibaba's
@@ -43,6 +45,9 @@ class ProbeHostGuard
         $addresses = gethostbynamel($host) ?: [];
         foreach (@dns_get_record($host, DNS_AAAA) ?: [] as $record) {
             $addresses[] = $record['ipv6'];
+        }
+        if ($addresses === []) {
+            Log::warning('DNS lookup found no address', ['host' => $host]);
         }
 
         return $addresses;

@@ -43,6 +43,9 @@ final class Permissions
         'secrets.view',
         'secrets.manage',
         'links.manage',
+        'imports.run',
+        'incoming.review',
+        'sources.manage',
     ];
 
     public const ADMIN = 'Admin';
@@ -50,11 +53,12 @@ final class Permissions
     /**
      * What each permission means, as the Roles page shows it, grouped. "requires" is granted with it
      * (managing implies seeing). A permission another one requires says what it lets you see in "sees", which the
-     * Roles page joins into "Includes seeing employees and equipment". Admin only ones run the company's account and
+     * Roles page joins into "Includes seeing employees and equipment"; a permission whose requirement grants more than
+     * seeing says so itself in "includes". Admin only ones run the company's account and
      * stay with the Admin role, so no other role can hand itself more.
      *
      * @var
-     *     array<string, array<string, array{label: string, sees?: string, requires?: list<string>, admin_only?: bool}>>
+     *     array<string, array<string, array{label: string, sees?: string, requires?: list<string>, includes?: string, admin_only?: bool}>>
      */
     public const DETAILS = [
         'Equipment' => [
@@ -68,7 +72,7 @@ final class Permissions
         ],
         'Employees' => [
             'employees.view' => ['label' => 'See employees', 'sees' => 'employees'],
-            'employees.manage' => ['label' => 'Add, edit, import and mark employees as left (never delete)', 'requires' => ['employees.view']],
+            'employees.manage' => ['label' => 'Add, edit and mark employees as left (never delete)', 'requires' => ['employees.view']],
         ],
         'Lists and tags' => [
             'catalog.manage' => ['label' => 'Manage statuses, locations, departments, vendors and custom fields'],
@@ -116,6 +120,11 @@ final class Permissions
         'Links' => [
             'links.manage' => ['label' => 'Add, edit and archive links'],
         ],
+        'Imports' => [
+            'imports.run' => ['label' => 'Import spreadsheets', 'requires' => ['incoming.review'], 'includes' => 'Includes applying and rejecting incoming updates'],
+            'incoming.review' => ['label' => 'Apply and reject incoming updates', 'sees' => 'incoming updates'],
+            'sources.manage' => ['label' => 'Manage sources'],
+        ],
         'Administration' => [
             'users.manage' => ['label' => 'Manage users and roles', 'admin_only' => true],
             'settings.manage' => ['label' => 'Company settings and storage', 'admin_only' => true],
@@ -138,7 +147,7 @@ final class Permissions
      * the core's details.
      *
      * @return
-     *     array<string, array<string, array{label: string, sees?: string, requires?: list<string>, admin_only?: bool}>>
+     *     array<string, array<string, array{label: string, sees?: string, requires?: list<string>, includes?: string, admin_only?: bool}>>
      */
     public static function details(): array
     {
@@ -193,7 +202,7 @@ final class Permissions
      * so a permission that requires an Admin only one never brings it back in.
      *
      * @param
-     *     array<string, array<string, array{label: string, sees?: string, requires?: list<string>, admin_only?: bool}>>
+     *     array<string, array<string, array{label: string, sees?: string, requires?: list<string>, includes?: string, admin_only?: bool}>>
      *      $details
      * @param  list<string>  $chosen
      * @return list<string>
@@ -237,10 +246,11 @@ final class Permissions
     }
 
     /**
-     * includes() over a given details map: joins each required permission's "sees" phrase, never its label.
+     * includes() over a given details map: the permission's own "includes" wording when it has one, else each
+     * required permission's "sees" phrase joined, never its label.
      *
      * @param
-     *     array<string, array<string, array{label: string, sees?: string, requires?: list<string>, admin_only?: bool}>>
+     *     array<string, array<string, array{label: string, sees?: string, requires?: list<string>, includes?: string, admin_only?: bool}>>
      *      $details
      */
     public static function includesFrom(array $details, string $permission): ?string
@@ -249,6 +259,9 @@ final class Permissions
         $needed = $all[$permission]['requires'] ?? [];
         if ($needed === []) {
             return null;
+        }
+        if (isset($all[$permission]['includes'])) {
+            return $all[$permission]['includes'];
         }
         $group = collect($details)->search(fn ($g) => isset($g[$permission]));
         if (collect($needed)->every(fn ($p) => isset($details[$group][$p]))) {
@@ -281,12 +294,12 @@ final class Permissions
             'tasks.manage', 'docs.view', 'docs.manage', 'files.view', 'files.manage', 'changes.view', 'changes.manage', 'changes.approve',
             'network.view', 'network.manage', 'services.view', 'services.manage',
             'checklists.view', 'checklists.manage', 'checklists.templates', 'licenses.view', 'licenses.manage', 'secrets.view', 'secrets.manage',
-            'links.manage',
+            'links.manage', 'imports.run', 'incoming.review',
         ],
         'Technician' => [
             'assets.view', 'assets.create', 'assets.assign', 'reports.view', 'employees.view', 'employees.manage', 'catalog.manage', 'tasks.manage', 'docs.view', 'docs.manage', 'files.view', 'files.manage', 'changes.view', 'changes.manage',
             'network.view', 'network.manage', 'services.view', 'services.manage', 'checklists.view', 'checklists.manage', 'licenses.view', 'licenses.manage',
-            'secrets.view', 'secrets.manage', 'links.manage',
+            'secrets.view', 'secrets.manage', 'links.manage', 'imports.run', 'incoming.review',
         ],
         'Viewer' => [
             'assets.view', 'reports.view', 'employees.view', 'docs.view', 'files.view', 'changes.view', 'network.view', 'services.view', 'checklists.view', 'licenses.view',

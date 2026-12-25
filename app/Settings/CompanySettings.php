@@ -11,6 +11,7 @@ use App\Models\Organization;
 use App\Models\Service;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Renewals\ReminderList;
 use App\Support\PublicIds;
 use App\Tenancy\ClientsMode;
 use App\Tenancy\Tenancy;
@@ -74,6 +75,7 @@ final class CompanySettings
             'settings' => [
                 ...collect($tenant->settings ?? [])->except('required_asset_fields')->all(),
                 'asset_fields' => array_intersect_key($data['asset_fields'] ?? [], Tenant::CONFIGURABLE_ASSET_FIELDS),
+                'default_asset_field' => array_key_exists('default_asset_field', $data) ? $data['default_asset_field'] : ($tenant->settings['default_asset_field'] ?? null),
                 'lifecycle_years' => collect($data['lifecycle_years'] ?? [])->filter(fn ($years) => filled($years))
                     ->mapWithKeys(fn ($years, $publicId) => [PublicIds::key(AssetType::class, $publicId) => (int) $years])->filter(fn ($years, $id) => $id !== '')->all(),
                 'lifecycle_warning_months' => (int) ($data['lifecycle_warning_months'] ?? Lifecycle::DEFAULT_WARNING_MONTHS),
@@ -97,8 +99,62 @@ final class CompanySettings
                 'service_reminder_days' => filled($data['service_reminder_days'] ?? null)
                     ? collect(explode(',', $data['service_reminder_days']))->map(fn ($d) => (int) trim($d))->filter(fn ($d) => $d > 0)->unique()->sortDesc()->values()->all()
                     : ($tenant->settings['service_reminder_days'] ?? Service::DEFAULT_REMINDER_DAYS),
+                'reminder_users' => array_key_exists('reminder_users', $data) ? array_values(array_unique(array_filter($data['reminder_users'] ?? []))) : ($tenant->settings['reminder_users'] ?? []),
+                'reminder_emails' => array_key_exists('reminder_emails', $data)
+                    ? collect($data['reminder_emails'] ?? [])->map(fn ($email) => mb_strtolower(trim((string) $email)))->filter()->unique()->values()->all()
+                    : ($tenant->settings['reminder_emails'] ?? []),
             ],
-        ])->save();
+        ]);
+        $listChanged = ($tenant->getOriginal('settings')['reminder_users'] ?? []) !== $tenant->settings['reminder_users']
+            || ($tenant->getOriginal('settings')['reminder_emails'] ?? []) !== $tenant->settings['reminder_emails'];
+        $tenant->save();
+
+        if ($listChanged) {
+            $list = ReminderList::of($tenant);
+            Audit::record('settings', 'reminder_list_changed', null, ['users' => $list->users()->pluck('name')->all(), 'emails' => $list->emails()]);
+        }
+    }
+
+    /**
+     * Sets a client's own Who is reminded list, which replaces the company's for that client's services and licenses.
+     * It replaces the whole list: users or emails left out are cleared, and an empty list puts the client back on the
+     * company's. Needs settings.manage and a company that manages clients.
+     *
+     * @param  array<string, mixed>  $data  client: the client's public id; users: users' public ids; emails: addresses
+     */
+    public function saveClientReminderList(?Actor $actor, array $data): Organization
+    {
+        Authorize::to($actor, 'settings.manage');
+        $tenant = app(Tenancy::class)->tenant();
+        if (! $tenant->managesClients()) {
+            throw ValidationException::withMessages(['client' => 'Your company does not manage clients.']);
+        }
+
+        $clients = $tenant->clients();
+        Validator::make($data, [
+            'client' => ['required', 'string', Rule::in($clients->pluck('public_id')->all())],
+            'users' => ['nullable', 'array', 'max:50'],
+            'users.*' => ['string', fn (string $attribute, mixed $value, \Closure $fail) => User::where('public_id', $value)->whereNull('deactivated_at')->exists() || $fail('Pick one of the listed people.')],
+            'emails' => ['nullable', 'array', 'max:20'],
+            'emails.*' => ['string', 'email', 'max:255'],
+        ], ['client.in' => 'Pick one of your clients.', 'emails.*.email' => 'Enter a full email address, such as it@example.com.'])->validate();
+
+        $client = $clients->firstWhere('public_id', $data['client']);
+        $users = array_values(array_unique(array_filter($data['users'] ?? [])));
+        $emails = collect($data['emails'] ?? [])->map(fn ($email) => mb_strtolower(trim((string) $email)))->filter()->unique()->values()->all();
+        $list = $users === [] && $emails === [] ? null : ['users' => $users, 'emails' => $emails];
+        if ($client->reminder_list === $list) {
+            return $client;
+        }
+
+        // Recorded by hand with names, as the stored list holds public ids.
+        DB::transaction(function () use ($client, $list) {
+            $client->forceFill(['reminder_list' => $list])->saveQuietly();
+            $names = ReminderList::client($client);
+            Audit::record('settings', 'client_reminder_list_changed', $client, ['client' => $client->name, 'users' => $names->users()->pluck('name')->all(), 'emails' => $names->emails()]);
+        });
+
+        return $client;
     }
 
     /** Whether saving $data turns the reward statement on or rewords it, which an Admin confirms first. */
@@ -129,6 +185,8 @@ final class CompanySettings
             'timezone' => ['required', Rule::in(timezone_identifiers_list())],
             'asset_fields' => ['sometimes', 'array'],
             'asset_fields.*' => ['in:hidden,optional,required'],
+            'default_asset_field' => ['sometimes', 'nullable', 'bail', 'string', Rule::in(array_keys(Tenant::CONFIGURABLE_ASSET_FIELDS)),
+                fn (string $attribute, mixed $value, \Closure $fail) => ($data['asset_fields'][$value] ?? null) !== 'hidden' || $fail('Pick a field that shows.')],
             'lifecycle_warning_months' => ['sometimes', 'required', 'integer', 'min:0', 'max:60'],
             'lifecycle_years' => ['sometimes', 'array'],
             'lifecycle_years.*' => ['nullable', 'integer', 'min:1', 'max:30'],
@@ -136,6 +194,10 @@ final class CompanySettings
             'qr_contact' => ['sometimes', 'nullable', 'string', 'max:120'],
             'qr_reward_text' => ['sometimes', 'nullable', 'string', 'max:200'],
             'service_reminder_days' => ['sometimes', 'nullable', 'regex:/^\s*\d{1,3}(\s*,\s*\d{1,3})*\s*$/'],
-        ], ['service_reminder_days.regex' => 'Enter numbers of days separated by commas, such as 30, 7, 1.'])->validate();
+            'reminder_users' => ['sometimes', 'nullable', 'array', 'max:50'],
+            'reminder_users.*' => ['string', fn (string $attribute, mixed $value, \Closure $fail) => User::where('public_id', $value)->whereNull('deactivated_at')->exists() || $fail('Pick one of the listed people.')],
+            'reminder_emails' => ['sometimes', 'nullable', 'array', 'max:20'],
+            'reminder_emails.*' => ['string', 'email', 'max:255'],
+        ], ['service_reminder_days.regex' => 'Enter numbers of days separated by commas, such as 30, 7, 1.', 'reminder_emails.*.email' => 'Enter a full email address, such as it@example.com.'])->validate();
     }
 }

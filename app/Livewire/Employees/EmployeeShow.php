@@ -4,6 +4,7 @@ namespace App\Livewire\Employees;
 
 use App\Models\AssetCustody;
 use App\Models\Employee;
+use App\Models\FieldOrigin;
 use App\Slots\Slot;
 use App\Slots\SlotRegistry;
 use App\Tenancy\Tenancy;
@@ -37,6 +38,7 @@ class EmployeeShow extends Component
         return view('livewire.employees.show', [
             'current' => $this->holdings(current: true),
             'past' => $this->holdings(current: false),
+            'origins' => FieldOrigin::of('employees', $this->employee),
             'sections' => app(SlotRegistry::class)->sections([Slot::EmployeePage], auth()->user(), app(Tenancy::class)->tenant()),
         ])->title($this->employee->name);
     }

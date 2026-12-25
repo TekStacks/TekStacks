@@ -8,9 +8,13 @@ use Illuminate\Support\Str;
 
 final class ExportSchema
 {
-    /** Tables that are sign in machinery, billing, staff notes about the company or the exports themselves. */
+    /**
+     * Tables that are sign in machinery, credentials for outside services, billing, staff notes about the company or the
+     * exports themselves.
+     */
     private const SKIP = ['sessions', 'sign_in_codes', 'known_devices', 'passkeys', 'sign_in_alerts', 'subscriptions',
-        'subscription_items', 'data_exports', 'sent_emails', 'storage_connections', 'oidc_settings', 'tenant_warnings',
+        'subscription_items', 'data_exports', 'sent_emails', 'storage_connections', 'source_connections', 'oidc_settings', 'geolite_keys',
+        'tenant_warnings',
         // The Vault has an encrypted export of its own; nothing of it goes in this one.
         'secrets', 'secret_versions', 'secret_links', 'device_configs'];
 
@@ -59,6 +63,9 @@ final class ExportSchema
 
     /** Optional links whose row goes with a left out former record: an audit entry is about its subject. */
     private const BELONGS = ['activity_log.subject_id'];
+
+    /** Tables without a tenant_id whose rows a column names the owning company of. */
+    private const OWNER = ['device_models' => 'added_by_company_id'];
 
     /** Columns that hold secrets. */
     private const SECRET = '/password|secret|token|recovery|_hash$|remember|encrypted|credentials|ciphertext|vault_key/i';
@@ -145,6 +152,12 @@ final class ExportSchema
         return collect($this->tables())->flatMap(fn (string $table) => collect($this->schema->columns($table))
             ->filter(fn (string $column) => preg_match(self::FORMER_COLUMN, $column) === 1)->map(fn (string $column) => "{$table}.{$column}"))
             ->diff($declared)->values()->all();
+    }
+
+    /** The column that names the company a row of the table belongs to, when the table has no tenant_id. */
+    public function owner(string $table): ?string
+    {
+        return self::OWNER[$table] ?? null;
     }
 
     /** @return list<string> required links, as table.column, that keep the former record a remaining row names */

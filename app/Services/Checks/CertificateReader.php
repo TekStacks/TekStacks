@@ -33,7 +33,7 @@ class CertificateReader
         ]]);
         $socket = @stream_socket_client("ssl://{$ip}:443", $errno, $error, 10, STREAM_CLIENT_CONNECT, $context);
         if ($socket === false) {
-            throw new RuntimeException("Could not connect to {$hostname} on port 443.");
+            throw self::connectProblem($hostname, $errno, $error);
         }
         $certificate = stream_context_get_params($socket)['options']['ssl']['peer_certificate'] ?? null;
         fclose($socket);
@@ -50,5 +50,17 @@ class CertificateReader
             'issuer' => $parsed['issuer']['O'] ?? $parsed['issuer']['CN'] ?? 'an unknown issuer',
             'names' => $names ?: array_values(array_filter([$parsed['subject']['CN'] ?? null])),
         ];
+    }
+
+    /** Why a connection to $hostname failed, in words fit to show, keeping the socket's own error for the log. */
+    public static function connectProblem(string $hostname, int $errno, string $error): CheckFailed
+    {
+        $message = match (true) {
+            $errno === 110 || stripos($error, 'timed out') !== false => "{$hostname} did not answer on port 443 in time.",
+            $errno === 111 || stripos($error, 'refused') !== false => "{$hostname} refused the connection on port 443.",
+            default => "Could not connect to {$hostname} on port 443.",
+        };
+
+        return new CheckFailed($message, trim("{$error} ({$errno})"));
     }
 }

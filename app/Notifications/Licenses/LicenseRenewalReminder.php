@@ -13,7 +13,7 @@ class LicenseRenewalReminder extends Notification implements KeptInInbox
 {
     use Greets;
 
-    public function __construct(public readonly License $license, public readonly Tenant $tenant, public readonly string $client) {}
+    public function __construct(public readonly License $license, public readonly Tenant $tenant, public readonly string $client, public readonly bool $listed = false, public readonly string $whose = "your company's") {}
 
     /** @return list<string> */
     public function via(object $notifiable): array
@@ -38,6 +38,8 @@ class LicenseRenewalReminder extends Notification implements KeptInInbox
         }
 
         return $mail->action('Open the license', $this->tenant->url('/software/'.$license->software->public_id))
-            ->line("You are on this license's reminder list. To stop, open it and choose Stop reminding me.");
+            ->line($this->listed
+                ? "You are on {$this->whose} list for renewal reminders. An Admin can change it in Settings, Renewal reminders."
+                : "You are on this license's reminder list. To stop, open it and choose Stop reminding me.");
     }
 }

@@ -5,10 +5,12 @@ namespace App\Files;
 use App\Features\Feature;
 use App\Models\StorageConnection;
 use App\Models\Tenant;
+use App\Support\OutboundFailure;
 use App\Support\PublicAddress;
 use App\Tenancy\TenantScope;
 use Aws\Exception\AwsException;
 use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Throwable;
@@ -131,10 +133,18 @@ class FileStorage
             // The service's own error code helps (AccessDenied, NoSuchBucket); a network error's text would
             // describe whatever answered, so it is not shown.
             $code = $e instanceof AwsException ? $e->getAwsErrorCode() : null;
+            OutboundFailure::log('Storage check failed', $e, ['provider' => $connection->provider, 'bucket' => $connection->bucket], [$connection->secret_key]);
 
             return 'TekStacks could not use the bucket'.($code ? " ({$code})" : '').'. Check the endpoint, bucket name and keys.';
         }
 
-        return $read === 'TekStacks storage check' ? null : 'The bucket accepted a file but returned something different.';
+        if ($read !== 'TekStacks storage check') {
+            $problem = 'The bucket accepted a file but returned something different.';
+            Log::warning('Storage check failed', ['provider' => $connection->provider, 'bucket' => $connection->bucket, 'error' => $problem]);
+
+            return $problem;
+        }
+
+        return null;
     }
 }

@@ -2303,13 +2303,13 @@ MD;
             $service = Service::create([
                 'name' => $name, 'kind' => $kind, 'vendor_id' => $vendor ? $this->vendors[$vendor]->getKey() : null, 'term' => $term, 'cost' => $cost,
                 'purchased_on' => $this->realNow->copy()->subDays($added)->toDateString(), 'expires_on' => $expires->toDateString(), 'auto_renew' => $autoRenew, 'status' => 'active',
-                ...$extra,
+                'issuer' => $kind === 'certificate' ? 'Sectigo Limited' : null, ...$extra,
             ]);
             $service->subscribers()->attach(collect($this->users)->take(2)->map->getKey()->values()->all());
             // As the daily check would have found it; services:check replaces this with what it really finds.
             if (in_array($kind, ['domain', 'certificate'], true)) {
                 $service->forceFill(['checked_at' => $this->realNow->copy()->subHours(7), 'found_expires_on' => $expires->toDateString(),
-                    'found_detail' => $kind === 'domain' ? 'Registered with Cloudflare, Inc.' : 'Issued by Sectigo RSA Domain Validation Secure Server CA'])->saveQuietly();
+                    'found_detail' => $kind === 'domain' ? 'Registered with Cloudflare, Inc.' : 'Issued by Sectigo Limited, served on '.$service->hostnameList()[0]])->saveQuietly();
             }
         }
     }

@@ -37,7 +37,10 @@ class Activity extends SpatieActivity
         static::deleting(fn () => throw new LogicException('The activity log is append only.'));
     }
 
-    /** Fills the tenant, client, actor and request from the subject and the moment, leaving what is already set. */
+    /**
+     * Fills the tenant, client, actor and request from the subject and the moment, leaving what is already set. An
+     * entry a source writes on its own names no causer.
+     */
     public function fillContext(?Model $subject = null): void
     {
         $subject ??= $this->subject;
@@ -46,6 +49,11 @@ class Activity extends SpatieActivity
         $this->organization_id ??= $subject instanceof Organization ? $subject->getKey() : $subject?->getAttribute('organization_id');
         $this->actor_type ??= app(AuditContext::class)->actorType() ?? self::actorTypeFor($this);
         $this->actor_via ??= app(AuditContext::class)->via();
+        // A source applying on its own has no person behind it, even when someone signed in started its sync.
+        if ($this->actor_type === 'source') {
+            $this->causer_type = null;
+            $this->causer_id = null;
+        }
 
         $this->request_id ??= Context::get('request_id');
 

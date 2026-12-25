@@ -9,9 +9,11 @@ use App\Modules\CoreVersion;
 use App\Support\CsvCell;
 use App\Support\DatabaseSchema;
 use App\Tenancy\TenantScope;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
@@ -22,13 +24,17 @@ use ZipArchive;
  * A company's records as a zip of CSV files, one per table: every table with its tenant_id, and the rows that
  * belong to those rows (ports, seats, checklist steps).
  * Secrets never leave: passwords, tokens, recovery codes and hashes are left out, and so are tables that hold
- * nothing but sign in machinery or billing. Integer keys are never written: a record is named by its public id,
- * and a column pointing at another record keeps its name and carries that record's public id.
+ * nothing but sign in machinery or billing. License keys are written decrypted, for an import to encrypt again.
+ * Integer keys are never written: a record is named by its public id, and a column pointing at another record keeps
+ * its name and carries that record's public id.
  */
 final class CompanyExport
 {
     /** Tables whose built in rows every install has under ids of its own; the export carries them so an import can match them by key. */
     private const SHARED = ['asset_types', 'manufacturers'];
+
+    /** Encrypted columns written as their plain text. */
+    private const DECRYPTED = ['licenses.license_key'];
 
     public const FORMAT_VERSION = 1;
 
@@ -75,9 +81,23 @@ final class CompanyExport
                 return DB::table($table)->where(fn ($q) => $q->where('tenant_id', $tenant->getKey())
                     ->when(in_array($table, self::SHARED, true), fn ($q) => $q->orWhereNull('tenant_id')));
             }
-            $key = $children[$table][0];
+            // A child row is the company's when it points at one of its rows and every key it fills points into the company,
+            // or when its owner column names the company.
+            $linked = function (Builder $query) use ($table, $children, $tenant) {
+                $query->where(function (Builder $q) use ($table, $children) {
+                    foreach ($children[$table] as $key) {
+                        $q->orWhereNotNull($key['columns'][0]);
+                    }
+                });
+                foreach ($children[$table] as $key) {
+                    $query->where(fn (Builder $q) => $q->whereNull($key['columns'][0])
+                        ->orWhereIn($key['columns'][0], DB::table($key['foreign_table'])->where('tenant_id', $tenant->getKey())->select($key['foreign_columns'][0])));
+                }
+            };
+            $owner = $this->tables->owner($table);
 
-            return DB::table($table)->whereIn($key['columns'][0], DB::table($key['foreign_table'])->where('tenant_id', $tenant->getKey())->select($key['foreign_columns'][0]));
+            return DB::table($table)->where(fn (Builder $q) => $q->where($linked)
+                ->when($owner, fn (Builder $q) => $q->orWhere($owner, $tenant->getKey())));
         };
         if ($export->leave_out_former) {
             $this->former = new FormerRecords($this->tables, $rows);
@@ -136,7 +156,7 @@ final class CompanyExport
         foreach ($query->orderBy($columns->contains('id') ? 'id' : $columns->first())->cursor() as $row) {
             $row = $this->former ? $this->emptyLinks($table, $plan, (array) $row) : (array) $row;
             fputcsv($stream, $plan->map(fn ($p, $column) => match ($p[0]) {
-                'keep' => CsvCell::safe($row[$column]),
+                'keep' => CsvCell::safe(in_array($table.'.'.$column, self::DECRYPTED, true) ? $this->decrypted($row[$column]) : $row[$column]),
                 'ref' => $this->publicId($p[1], $row[$column]),
                 'morph' => $this->morphPublicId($row[$p[1]] ?? null, $row[$column]),
             })->values()->all(), escape: '');
@@ -173,6 +193,16 @@ final class CompanyExport
         }
 
         return $row;
+    }
+
+    /** The plain text of an encrypted cell; null when this install's keys cannot read it. */
+    private function decrypted(?string $value): ?string
+    {
+        try {
+            return $value === null ? null : Crypt::decryptString($value);
+        } catch (DecryptException) {
+            return null;
+        }
     }
 
     private function add(ZipArchive $zip, string $name, string $contents, ?int $rows = null): void
@@ -275,7 +305,7 @@ final class CompanyExport
         return "TekStacks export for {$tenant->name}\nMade ".now()->toDayDateTimeString()." UTC\n\n"
             ."One CSV file per kind of record. Each record is named by its public id (such as ast_...),\n"
             ."and a column that points at another record (such as location_id) holds that record's public id.\n"
-            .$files.$former."Passwords, tokens and other secrets are never exported.\n".app(ExportRegistry::class)->readmeSections($tenant, $tables)
+            .$files.$former."License keys are in licenses.csv in plain text. Passwords, tokens and other secrets are never exported.\n".app(ExportRegistry::class)->readmeSections($tenant, $tables)
             ."\nFiles:\n".implode("\n", array_map(fn ($t) => "  {$t}.csv", $tables))."\n"
             ."\nmanifest.json lists every other file in this export with its SHA-256 and row count, and its sha256\n"
             ."is the SHA-256 of the manifest without that field. A file changed after the export no longer matches.\n";

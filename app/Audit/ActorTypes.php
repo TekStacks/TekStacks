@@ -22,6 +22,7 @@ final class ActorTypes
         'admin' => 'Platform admin',
         'employee' => 'Employee',
         'console' => 'Console',
+        'source' => 'Source',
     ];
 
     public function add(string $type, string $label): static

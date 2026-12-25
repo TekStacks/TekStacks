@@ -61,6 +61,14 @@ final class Employees
         return $employee;
     }
 
+    /** Removes someone, for an import undone before anything used them. */
+    public function delete(?Actor $actor, Employee $employee): void
+    {
+        Authorize::to($actor, 'employees.manage');
+
+        $employee->delete();
+    }
+
     /** @param  array<string, mixed>  $data */
     private function validate(?Employee $employee, array $data): void
     {

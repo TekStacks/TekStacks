@@ -5,11 +5,13 @@ namespace App\Imports;
 use App\Actions\Users\InviteUser;
 use App\Assets\Custody;
 use App\Assets\CustomFields;
+use App\Assets\DeleteAsset;
 use App\Assets\DisposalMethod;
 use App\Assets\DisposeAsset;
 use App\Assets\SaveAsset;
 use App\Assets\TagSeries;
 use App\Assets\WarrantyContracts;
+use App\Auth\Actor;
 use App\Catalog\OrganizationLists;
 use App\Catalog\OwnDeviceModels;
 use App\Catalog\Statuses;
@@ -149,7 +151,23 @@ final class RecordWriters
     /** @var array<string, array<string, list<string>>> each VLAN's and subnet's locations, by the file's public ids */
     private array $placed = [];
 
-    public function __construct(private readonly User $admin, private readonly ImportLinks $links, private readonly ImportReport $report) {}
+    /** The person behind the writes, for what records a user by name; null when a company API token or the system writes. */
+    private readonly ?User $person;
+
+    /** @param  ?Actor  $admin  who the write classes act for: the person importing, or a company API token applying an incoming update */
+    public function __construct(private readonly ?Actor $admin, private readonly ImportLinks $links, private readonly ImportReport $report)
+    {
+        $this->person = $admin instanceof User ? $admin : null;
+    }
+
+    /** Reads custom field values by this company's own field keys, as every source but a company export names them. */
+    public function withOwnFieldKeys(): self
+    {
+        $keys = AssetField::query()->pluck('key')->all();
+        $this->fieldKeys = array_combine($keys, $keys);
+
+        return $this;
+    }
 
     /** @param  array<string, true>  $photos  the files a record links to as its photo, by public id */
     public function readFilesFrom(ArchiveFiles $files, array $photos = []): void
@@ -208,9 +226,10 @@ final class RecordWriters
 
     /**
      * raw columns reach the writer as the file has them, so use them only to look up a record this import wrote. A
-     * table naming a parents column gets each row after the row it names there.
+     * table naming a parents column gets each row after the row it names there. `change` writes an applied incoming update's
+     * values to an existing record, and `delete` removes a record an undone import created.
      *
-     * @return array{columns: list<string>, write: Closure(array<string, mixed>, string): ?Model, update?: Closure(Model, array<string, mixed>): void, after?: list<string>, raw?: list<string>, parents?: string}|null
+     * @return array{columns: list<string>, write: Closure(array<string, mixed>, string): ?Model, update?: Closure(Model, array<string, mixed>): void, change?: Closure(Model, array<string, mixed>): mixed, delete?: Closure(Model): void, after?: list<string>, raw?: list<string>, parents?: string}|null
      */
     public function for(string $table): ?array
     {
@@ -295,9 +314,9 @@ final class RecordWriters
                 throw new RowLeftOut('A person deactivated in the exported company is not imported.');
             }
 
-            return strtolower(trim((string) ($v['email'] ?? ''))) === $this->admin->email
-                ? $this->admin
-                : app(InviteUser::class)($this->admin, (string) ($v['name'] ?? ''), (string) ($v['email'] ?? ''), self::VIEWER, notify: false);
+            return strtolower(trim((string) ($v['email'] ?? ''))) === $this->person?->email
+                ? $this->person
+                : app(InviteUser::class)($this->person, (string) ($v['name'] ?? ''), (string) ($v['email'] ?? ''), self::VIEWER, notify: false);
         }];
     }
 
@@ -314,38 +333,40 @@ final class RecordWriters
     /** @param  class-string<AssetType|Manufacturer>  $model */
     private function typeOrMake(string $model): array
     {
-        return ['columns' => ['key', 'name', 'archived_at'], 'write' => function (array $v) use ($model) {
-            // A built in row of the exporting install is this install's built in row with the same key or name.
-            $builtIn = $model::query()->whereNull('tenant_id')->where(fn ($q) => filled($v['key'] ?? null)
-                ? $q->where('key', $v['key']) : $q->where('name', trim((string) ($v['name'] ?? ''))))->first();
-            if ($builtIn !== null) {
-                return $builtIn;
-            }
-            $entry = app(TypesAndMakes::class)->create($this->admin, $model, (string) ($v['name'] ?? ''));
-            if (filled($v['archived_at'] ?? null)) {
-                app(TypesAndMakes::class)->archive($this->admin, $entry);
-            }
+        return ['columns' => ['key', 'name', 'archived_at'], 'delete' => fn (AssetType|Manufacturer $entry) => app(TypesAndMakes::class)->delete($this->admin, $entry),
+            'write' => function (array $v) use ($model) {
+                // A built in row of the exporting install is this install's built in row with the same key or name.
+                $builtIn = $model::query()->whereNull('tenant_id')->where(fn ($q) => filled($v['key'] ?? null)
+                    ? $q->where('key', $v['key']) : $q->where('name', trim((string) ($v['name'] ?? ''))))->first();
+                if ($builtIn !== null) {
+                    return $builtIn;
+                }
+                $entry = app(TypesAndMakes::class)->create($this->admin, $model, (string) ($v['name'] ?? ''));
+                if (filled($v['archived_at'] ?? null)) {
+                    app(TypesAndMakes::class)->archive($this->admin, $entry);
+                }
 
-            return $entry;
-        }];
+                return $entry;
+            }];
     }
 
     private function writeAssetStatuses(): array
     {
         // The new company already has a status for each role the code acts on, so a row with a role updates that one.
-        return ['columns' => ['name', 'color', 'role', 'archived_at'], 'write' => function (array $v) {
-            $statuses = app(Statuses::class);
-            $existing = filled($v['role'] ?? null) ? Status::where('role', $v['role'])->first() : Status::where('name', trim((string) ($v['name'] ?? '')))->first();
-            if (filled($v['role'] ?? null) && $existing === null) {
-                throw new CellRefused('role is not one of the roles a status carries.');
-            }
-            $status = $statuses->save($this->admin, $existing, self::pick($v, ['name', 'color']));
-            if (filled($v['archived_at'] ?? null) && $status->role === null) {
-                $statuses->archive($this->admin, $status);
-            }
+        return ['columns' => ['name', 'color', 'role', 'archived_at'], 'delete' => fn (Status $status) => app(Statuses::class)->delete($this->admin, $status),
+            'write' => function (array $v) {
+                $statuses = app(Statuses::class);
+                $existing = filled($v['role'] ?? null) ? Status::where('role', $v['role'])->first() : Status::where('name', trim((string) ($v['name'] ?? '')))->first();
+                if (filled($v['role'] ?? null) && $existing === null) {
+                    throw new CellRefused('role is not one of the roles a status carries.');
+                }
+                $status = $statuses->save($this->admin, $existing, self::pick($v, ['name', 'color']));
+                if (filled($v['archived_at'] ?? null) && $status->role === null) {
+                    $statuses->archive($this->admin, $status);
+                }
 
-            return $status;
-        }];
+                return $status;
+            }];
     }
 
     private function writeLocations(): array
@@ -368,7 +389,8 @@ final class RecordWriters
 
                 return $location;
             },
-            'update' => fn (Location $location, array $v) => app(OrganizationLists::class)->saveLocation($this->admin, $location, $v)];
+            'update' => fn (Location $location, array $v) => app(OrganizationLists::class)->saveLocation($this->admin, $location, $v),
+            'delete' => fn (Location $location) => app(OrganizationLists::class)->delete($this->admin, $location)];
     }
 
     /**
@@ -388,7 +410,7 @@ final class RecordWriters
                 continue;
             }
             try {
-                DB::transaction(fn () => app(LocationImage::class)->useStored($this->admin, $location, $file, $this->admin));
+                DB::transaction(fn () => app(LocationImage::class)->useStored($this->admin, $location, $file, $this->person));
                 $this->report->imported['location_images']++;
             } catch (ValidationException $e) {
                 $this->report->leaveOut('location_images', collect($e->errors())->flatten()->first() ?? 'The image could not be set.');
@@ -418,14 +440,15 @@ final class RecordWriters
     /** @param  class-string<Department|Accessory>  $model */
     private function listEntry(string $model): array
     {
-        return ['columns' => ['name', 'archived_at'], 'write' => function (array $v) use ($model) {
-            $entry = app(OrganizationLists::class)->create($this->admin, $model, (string) ($v['name'] ?? ''));
-            if (filled($v['archived_at'] ?? null)) {
-                app(OrganizationLists::class)->archive($this->admin, $entry);
-            }
+        return ['columns' => ['name', 'archived_at'], 'delete' => fn (Department|Accessory $entry) => app(OrganizationLists::class)->delete($this->admin, $entry),
+            'write' => function (array $v) use ($model) {
+                $entry = app(OrganizationLists::class)->create($this->admin, $model, (string) ($v['name'] ?? ''));
+                if (filled($v['archived_at'] ?? null)) {
+                    app(OrganizationLists::class)->archive($this->admin, $entry);
+                }
 
-            return $entry;
-        }];
+                return $entry;
+            }];
     }
 
     private function writeVendors(): array
@@ -439,7 +462,9 @@ final class RecordWriters
             }
 
             return $vendor;
-        }];
+        },
+            'update' => fn (Vendor $vendor, array $v) => app(Vendors::class)->save($this->admin, $vendor, $v),
+            'delete' => fn (Vendor $vendor) => app(Vendors::class)->delete($this->admin, $vendor)];
     }
 
     private function writeVendorContacts(): array
@@ -465,7 +490,8 @@ final class RecordWriters
     {
         return ['columns' => ['name', 'email', 'location_id', 'department_id', 'job_title', 'phone', 'mobile', 'extension', 'is_contractor', 'account_enabled'],
             'write' => fn (array $v) => app(Employees::class)->add($this->admin, $v)[0],
-            'update' => fn (Employee $employee, array $v) => app(Employees::class)->save($this->admin, $employee, $v)];
+            'update' => fn (Employee $employee, array $v) => app(Employees::class)->save($this->admin, $employee, $v),
+            'delete' => fn (Employee $employee) => app(Employees::class)->delete($this->admin, $employee)];
     }
 
     private function writeAssetFields(): array
@@ -515,25 +541,19 @@ final class RecordWriters
 
     private function writeDeviceModels(): array
     {
-        return ['columns' => ['make', 'model', 'part_number', 'type_key', 'u_height', 'typical_draw_w', 'max_draw_w', 'poe_budget_w', 'datasheet_url'],
+        return ['columns' => ['make', 'model', 'part_number', 'aliases', 'type_key', 'u_height', 'full_depth', 'typical_draw_w', 'max_draw_w', 'poe_budget_w', 'datasheet_url',
+            'port_runs', 'specs'],
             'write' => function (array $v) {
-                $csv = tempnam(sys_get_temp_dir(), 'import-model');
-
-                try {
-                    $out = fopen($csv, 'w');
-                    fputcsv($out, ['make', 'model', 'part_number', 'type', 'rack_height', 'typical_draw_w', 'max_draw_w', 'poe_budget_w', 'datasheet_url'], escape: '');
-                    fputcsv($out, array_map(fn ($c) => $v[$c] ?? '', ['make', 'model', 'part_number', 'type_key', 'u_height', 'typical_draw_w', 'max_draw_w', 'poe_budget_w', 'datasheet_url']), escape: '');
-                    fclose($out);
-                    $result = app(OwnDeviceModels::class)->import($this->admin, $csv);
-                } finally {
-                    @unlink($csv);
-                }
-                if ($result['added'] !== 1) {
-                    throw new CellRefused(preg_replace('/^Row \d+: /', '', $result['skipped'][0] ?? 'The device model could not be added.'));
+                foreach (['aliases', 'port_runs', 'specs'] as $column) {
+                    if (array_key_exists($column, $v)) {
+                        $v[$column] = self::json($v, $column);
+                    }
                 }
 
-                return app(OwnDeviceModels::class)->existing((string) $v['make'], (string) $v['model'], app(Tenancy::class)->tenant());
-            }];
+                return app(OwnDeviceModels::class)->add($this->admin, $v);
+            },
+            'update' => fn (DeviceModel $model, array $v) => app(OwnDeviceModels::class)->update($this->admin, $model, $v),
+            'delete' => fn (DeviceModel $model) => app(OwnDeviceModels::class)->delete($this->admin, $model)];
     }
 
     private function writeAssets(): array
@@ -567,7 +587,9 @@ final class RecordWriters
                 }
 
                 return $asset;
-            }];
+            },
+            'change' => fn (Asset $asset, array $v) => app(SaveAsset::class)($this->admin, $asset, array_key_exists('specs', $v) ? [...$v, 'specs' => self::json($v, 'specs')] : $v),
+            'delete' => fn (Asset $asset) => app(DeleteAsset::class)($this->admin, $asset)];
     }
 
     private function placeInRack(Asset $asset, array $v): void
@@ -624,24 +646,29 @@ final class RecordWriters
 
     private function writeSoftware(): array
     {
-        return ['columns' => ['name', 'publisher', 'category', 'notes'], 'write' => fn (array $v) => app(Licenses::class)->addSoftware($this->admin, $v)];
+        return ['columns' => ['name', 'publisher', 'category', 'notes'], 'write' => fn (array $v) => app(Licenses::class)->addSoftware($this->admin, $v),
+            'update' => fn (Software $software, array $v) => app(Licenses::class)->saveSoftware($this->admin, $software, $v),
+            'delete' => fn (Software $software) => app(Licenses::class)->deleteSoftware($this->admin, $software)];
     }
 
     private function writeLicenses(): array
     {
         return ['columns' => ['software_id', 'name', 'kind', 'seats', 'license_key', 'vendor_id', 'order_number', 'purchased_on', 'term', 'expires_on', 'auto_renew',
             'cost', 'status', 'notes'],
-            'write' => fn (array $v) => app(Licenses::class)->add($this->admin, self::find(Software::class, $v['software_id']), Arr::except($v, ['software_id']))];
+            'write' => fn (array $v) => app(Licenses::class)->add($this->admin, self::find(Software::class, $v['software_id']), Arr::except($v, ['software_id'])),
+            'update' => fn (License $license, array $v) => app(Licenses::class)->save($this->admin, $license, $v),
+            'delete' => fn (License $license) => app(Licenses::class)->delete($this->admin, $license)];
     }
 
     private function writeLicenseSeats(): array
     {
-        return ['columns' => ['license_id', 'employee_id', 'asset_id', 'virtual_machine_id', 'note'], 'write' => function (array $v) {
-            $holder = self::find(Employee::class, $v['employee_id'] ?? null) ?? self::find(Asset::class, $v['asset_id'] ?? null)
-                ?? self::find(VirtualMachine::class, $v['virtual_machine_id'] ?? null) ?? throw new CellRefused('The seat names nobody to hold it.');
+        return ['columns' => ['license_id', 'employee_id', 'asset_id', 'virtual_machine_id', 'note'], 'delete' => fn (LicenseSeat $seat) => app(Seats::class)->takeBack($this->admin, $seat),
+            'write' => function (array $v) {
+                $holder = self::find(Employee::class, $v['employee_id'] ?? null) ?? self::find(Asset::class, $v['asset_id'] ?? null)
+                    ?? self::find(VirtualMachine::class, $v['virtual_machine_id'] ?? null) ?? throw new CellRefused('The seat names nobody to hold it.');
 
-            return app(Seats::class)->give($this->admin, self::find(License::class, $v['license_id']), $holder, $v['note'] ?? null);
-        }];
+                return app(Seats::class)->give($this->admin, self::find(License::class, $v['license_id']), $holder, $v['note'] ?? null);
+            }];
     }
 
     private function writeLicenseSubscribers(): array
@@ -656,8 +683,10 @@ final class RecordWriters
     private function writeServices(): array
     {
         return ['columns' => ['name', 'kind', 'vendor_id', 'internal', 'account_number', 'provider_id', 'reference', 'portal_url', 'cost', 'term', 'quantity', 'purchased_on',
-            'expires_on', 'auto_renew', 'status', 'dns_host', 'hostnames', 'notes'],
-            'write' => fn (array $v) => app(Services::class)->add($this->admin, $v)];
+            'expires_on', 'auto_renew', 'status', 'dns_host', 'dns_service_id', 'hostnames', 'issuer', 'notes'],
+            'write' => fn (array $v) => app(Services::class)->add($this->admin, $v),
+            'update' => fn (Service $service, array $v) => app(Services::class)->save($this->admin, $service, $v),
+            'delete' => fn (Service $service) => app(Services::class)->delete($this->admin, $service)];
     }
 
     private function writeServiceSubscribers(): array
@@ -683,13 +712,15 @@ final class RecordWriters
     private function writeLinks(): array
     {
         return ['columns' => ['organization_id', 'name', 'url', 'category', 'sign_in', 'sign_in_note', 'username', 'notes', 'archived_at'], 'write' => function (array $v) {
-            $link = app(Links::class)->add($this->admin, [...Arr::except($v, ['organization_id', 'archived_at']), 'every_client' => ($v['organization_id'] ?? null) === null]);
+            $link = app(Links::class)->add($this->admin, [...Arr::except($v, ['organization_id', 'archived_at']), 'every_client' => $v['every_client'] ?? ($v['organization_id'] ?? null) === null]);
             if (filled($v['archived_at'] ?? null)) {
                 app(Links::class)->archive($this->admin, $link);
             }
 
             return $link;
-        }];
+        },
+            'update' => fn (Link $link, array $v) => app(Links::class)->save($this->admin, $link, $v),
+            'delete' => fn (Link $link) => app(Links::class)->delete($this->admin, $link)];
     }
 
     private function writeLinkSubjects(): array
@@ -730,7 +761,7 @@ final class RecordWriters
         return ['columns' => ['title', 'reason', 'ticket_url', 'description', 'rollback', 'status', 'planned_for', 'done_at', 'requested_by_employee_id',
             'requested_by_user_id', 'requested_by_text', 'done_by_user_id', 'approved_by_user_id', 'approved_at'], 'after' => ['employees', 'users'],
             'write' => function (array $v) {
-                $approver = filled($v['approved_at'] ?? null) ? self::find(User::class, $v['approved_by_user_id'] ?? null) ?? $this->admin : null;
+                $approver = filled($v['approved_at'] ?? null) ? self::find(User::class, $v['approved_by_user_id'] ?? null) ?? $this->person : null;
                 $status = (string) ($v['status'] ?? '');
                 $data = [...self::pick($v, ['title', 'reason', 'ticket_url', 'description', 'rollback', 'planned_for', 'done_at', 'requested_by_text']),
                     'title' => (string) ($v['title'] ?? ''), 'reason' => (string) ($v['reason'] ?? ''),
@@ -739,10 +770,10 @@ final class RecordWriters
                 if (! array_key_exists($status, Change::STATUSES)) {
                     throw new CellRefused('status is not one of its choices.');
                 }
-                $change = app(SaveChange::class)($this->admin, null, [...$data, 'status' => $approver ? 'planned' : $status], $this->admin);
+                $change = app(SaveChange::class)($this->admin, null, [...$data, 'status' => $approver ? 'planned' : $status], $this->person);
                 if ($approver !== null) {
                     app(SaveChange::class)->approve($this->admin, $change, $approver);
-                    $change = app(SaveChange::class)($this->admin, $change->fresh(), [...$data, 'status' => $status], $this->admin);
+                    $change = app(SaveChange::class)($this->admin, $change->fresh(), [...$data, 'status' => $status], $this->person);
                 }
 
                 return $change;
@@ -775,7 +806,7 @@ final class RecordWriters
             $data = $this->changeData($change);
             $record = $v['subject_id'] ?? null;
             $data['targets'][] = ['kind' => (string) ($v['kind'] ?? ''), 'label' => $v['label'] ?? null, 'record' => $record instanceof Model ? $record->getAttribute('public_id') : null];
-            app(SaveChange::class)($this->admin, $change, $data, $this->admin);
+            app(SaveChange::class)($this->admin, $change, $data, $this->person);
 
             return null;
         }];
@@ -787,7 +818,7 @@ final class RecordWriters
             $change = self::find(Change::class, $v['change_id']);
             $data = $this->changeData($change);
             $data['files'][] = ['file' => $this->publicIdOf('files', $v['file_id']), 'role' => $v['role'] ?? null];
-            app(SaveChange::class)($this->admin, $change, $data, $this->admin);
+            app(SaveChange::class)($this->admin, $change, $data, $this->person);
 
             return null;
         }];
@@ -869,14 +900,14 @@ final class RecordWriters
     {
         return ['columns' => ['title', 'body', 'parent_id', 'folder_id', 'pinned', 'sort', 'archived_at'], 'parents' => 'parent_id', 'after' => ['doc_folders', 'doc_attachments'], 'write' => function (array $v) {
             $page = app(SavePage::class)($this->admin, new DocPage, (string) ($v['title'] ?? ''), $this->attachmentLinks($v['body'] ?? null),
-                self::find(DocPage::class, $v['parent_id'] ?? null), $this->admin,
+                self::find(DocPage::class, $v['parent_id'] ?? null), $this->person,
                 isset($v['sort']) ? (int) $v['sort'] : null, folder: self::find(DocFolder::class, $v['folder_id'] ?? null), pinned: (bool) ($v['pinned'] ?? false));
             if (filled($v['archived_at'] ?? null)) {
                 app(SavePage::class)->archive($this->admin, $page);
             }
 
             return $page;
-        }, 'update' => fn (DocPage $page, array $v) => app(SavePage::class)($this->admin, $page, $page->title, $page->body, self::find(DocPage::class, $v['parent_id']), $this->admin)];
+        }, 'update' => fn (DocPage $page, array $v) => app(SavePage::class)($this->admin, $page, $page->title, $page->body, self::find(DocPage::class, $v['parent_id']), $this->person)];
     }
 
     private function attachmentLinks(?string $body): ?string
@@ -892,8 +923,8 @@ final class RecordWriters
                 $name = FileName::clean($v['name'] ?? null);
 
                 return $this->stored('files', $publicId, $name, fn (UploadedFile $upload) => isset($this->photos[$publicId])
-                    ? app(RecordPhotos::class)->store($this->admin, $upload, $this->admin, $v['name'] ?? $name, $v['description'] ?? null)
-                    : app(SaveFile::class)->upload($this->admin, null, $upload, $this->admin, $v['name'] ?? $name, $v['description'] ?? null));
+                    ? app(RecordPhotos::class)->store($this->admin, $upload, $this->person, $v['name'] ?? $name, $v['description'] ?? null)
+                    : app(SaveFile::class)->upload($this->admin, null, $upload, $this->person, $v['name'] ?? $name, $v['description'] ?? null));
             }
             $this->snippets[$publicId] = ['name' => (string) ($v['name'] ?? ''), 'description' => $v['description'] ?? null];
 
@@ -934,7 +965,7 @@ final class RecordWriters
                 throw new CellRefused('file_id names no file in this export.');
             }
             $file = app(SaveFile::class)->snippet($this->admin, $file, $file?->name ?? $snippet['name'], $file?->description ?? $snippet['description'],
-                self::json($v, 'parts') ?? [], $this->admin, $v['note'] ?? null);
+                self::json($v, 'parts') ?? [], $this->person, $v['note'] ?? null);
             $this->links->set('files', $filePublicId, $file->getKey());
 
             return $file->currentVersion;
@@ -954,7 +985,9 @@ final class RecordWriters
     private function writeVlans(): array
     {
         return ['columns' => ['number', 'name', 'description'], 'after' => ['locations'],
-            'write' => fn (array $v, string $publicId) => app(Vlans::class)->add($this->admin, [...$v, ...$this->placedAt('vlans', $publicId)])];
+            'write' => fn (array $v, string $publicId) => app(Vlans::class)->add($this->admin, [...$v, ...$this->placedAt('vlans', $publicId)]),
+            'update' => fn (Vlan $vlan, array $v) => app(Vlans::class)->save($this->admin, $vlan, $v),
+            'delete' => fn (Vlan $vlan) => app(Vlans::class)->delete($this->admin, $vlan)];
     }
 
     /** Written with each VLAN, from the rows read ahead. */
@@ -966,7 +999,9 @@ final class RecordWriters
     private function writeSubnets(): array
     {
         return ['columns' => ['network', 'name', 'vlan_id', 'gateway', 'dns_servers', 'dhcp_start', 'dhcp_end', 'description'], 'after' => ['locations'],
-            'write' => fn (array $v, string $publicId) => app(Subnets::class)->add($this->admin, [...$v, ...($v['vlan_id'] ?? null ? [] : $this->placedAt('subnets', $publicId))])];
+            'write' => fn (array $v, string $publicId) => app(Subnets::class)->add($this->admin, [...$v, ...($v['vlan_id'] ?? null ? [] : $this->placedAt('subnets', $publicId))]),
+            'update' => fn (Subnet $subnet, array $v) => app(Subnets::class)->save($this->admin, $subnet, $v),
+            'delete' => fn (Subnet $subnet) => app(Subnets::class)->delete($this->admin, $subnet)];
     }
 
     /** Written with each subnet, from the rows read ahead. */
@@ -984,7 +1019,9 @@ final class RecordWriters
     private function writeIpAddresses(): array
     {
         return ['columns' => ['subnet_id', 'address', 'kind', 'asset_id', 'virtual_machine_id', 'holder', 'hostname', 'note'],
-            'write' => fn (array $v) => app(Subnets::class)->addAddress($this->admin, self::find(Subnet::class, $v['subnet_id']), Arr::except($v, ['subnet_id']))];
+            'write' => fn (array $v) => app(Subnets::class)->addAddress($this->admin, self::find(Subnet::class, $v['subnet_id']), Arr::except($v, ['subnet_id'])),
+            'update' => fn (IpAddress $ip, array $v) => app(Subnets::class)->saveAddress($this->admin, $ip, $v),
+            'delete' => fn (IpAddress $ip) => app(Subnets::class)->deleteAddress($this->admin, $ip)];
     }
 
     private function writeCircuits(): array
@@ -993,7 +1030,8 @@ final class RecordWriters
             'a_asset_id', 'z_location_id', 'z_asset_id', 'subnet_id', 'upstream_circuit_id', 'support_phone', 'account_number', 'billing_account_number',
             'internal_account_number', 'monthly_cost', 'installed_on', 'notes'],
             'write' => fn (array $v) => app(Circuits::class)->add($this->admin, $v),
-            'update' => fn (Circuit $circuit, array $v) => app(Circuits::class)->save($this->admin, $circuit, $v)];
+            'update' => fn (Circuit $circuit, array $v) => app(Circuits::class)->save($this->admin, $circuit, $v),
+            'delete' => fn (Circuit $circuit) => app(Circuits::class)->delete($this->admin, $circuit)];
     }
 
     private function writePublishedServices(): array
@@ -1011,7 +1049,9 @@ final class RecordWriters
             }
 
             return $cluster;
-        }];
+        },
+            'update' => fn (Cluster $cluster, array $v) => app(Clusters::class)->save($this->admin, $cluster, $v),
+            'delete' => fn (Cluster $cluster) => app(Clusters::class)->delete($this->admin, $cluster)];
     }
 
     private function writeVirtualMachines(): array
@@ -1025,7 +1065,9 @@ final class RecordWriters
                 }
 
                 return $vm;
-            }];
+            },
+            'update' => fn (VirtualMachine $vm, array $v) => app(VirtualMachines::class)->save($this->admin, $vm, $v),
+            'delete' => fn (VirtualMachine $vm) => app(VirtualMachines::class)->delete($this->admin, $vm)];
     }
 
     private function writeRooms(): array
@@ -1037,7 +1079,9 @@ final class RecordWriters
     private function writeRacks(): array
     {
         return ['columns' => ['location_id', 'room_id', 'name', 'type', 'height_u', 'usable_u', 'numbering', 'depth_in', 'notes'],
-            'write' => fn (array $v) => app(Racks::class)->add($this->admin, $v)];
+            'write' => fn (array $v) => app(Racks::class)->add($this->admin, $v),
+            'update' => fn (Rack $rack, array $v) => app(Racks::class)->save($this->admin, $rack, $v),
+            'delete' => fn (Rack $rack) => app(Racks::class)->delete($this->admin, $rack)];
     }
 
     private function writeRackItems(): array
@@ -1104,7 +1148,8 @@ final class RecordWriters
     {
         // After the ports: writing a port also writes what it connects to.
         return ['columns' => ['a_asset_id', 'a_port', 'a_side', 'a_circuit_id', 'z_asset_id', 'z_port', 'z_side', 'z_circuit_id', 'cable_label', 'cable_type',
-            'cable_color', 'cable_length', 'cable_length_unit', 'note'], 'after' => ['ports', 'port_vlan'], 'write' => function (array $v) {
+            'cable_color', 'cable_length', 'cable_length_unit', 'note'], 'after' => ['ports', 'port_vlan'], 'delete' => fn (Connection $connection) => app(Cables::class)->disconnect($this->admin, $connection),
+            'write' => function (array $v) {
                 [$here, $there] = ($v['a_asset_id'] ?? null) !== null ? ['a', 'z'] : ['z', 'a'];
                 $asset = self::find(Asset::class, $v[$here.'_asset_id'] ?? null) ?? throw new CellRefused('The connection names no equipment in this export.');
 

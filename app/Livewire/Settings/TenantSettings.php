@@ -10,9 +10,11 @@ use App\Http\Controllers\Assets\QrCodeController;
 use App\Mail\MailSwitch;
 use App\Models\AssetType;
 use App\Models\ChecklistTemplate;
+use App\Models\Organization;
 use App\Models\Service;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Renewals\ReminderList;
 use App\Settings\CompanySettings;
 use App\Tenancy\ClientsMode;
 use App\Tenancy\Tenancy;
@@ -22,6 +24,7 @@ use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -35,6 +38,7 @@ use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View as ViewComponent;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
@@ -86,8 +90,15 @@ class TenantSettings extends Component implements HasActions, HasSchemas
                 "{$t}_assignee_id" => $tenant->settings["{$t}_assignee_id"] ?? null,
             ])->all(),
             'service_reminder_days' => implode(', ', $tenant->settings['service_reminder_days'] ?? Service::DEFAULT_REMINDER_DAYS),
+            // Only people still active in the company, so one who left does not block the save.
+            'reminder_users' => ReminderList::of($tenant)->users()->pluck('public_id')->all(),
+            'reminder_emails' => array_values($tenant->settings['reminder_emails'] ?? []),
             ...collect(QrCodeController::settings($tenant))->mapWithKeys(fn ($value, $key) => ['qr_'.$key => $value])->all(),
+            // Only people still active, so one who left does not block the save.
+            'qr_recipients' => User::whereNull('deactivated_at')->whereIn('public_id', QrCodeController::settings($tenant)['recipients'])->pluck('public_id')->all(),
             'asset_fields' => collect(Tenant::CONFIGURABLE_ASSET_FIELDS)->mapWithKeys(fn ($label, $field) => [$field => $tenant->assetFieldMode($field)])->all(),
+            // A choice since hidden shows as none, as the form no longer uses it.
+            'default_asset_field' => $tenant->defaultAssetField() === ($tenant->settings['default_asset_field'] ?? null) ? $tenant->defaultAssetField() : null,
         ]);
     }
 
@@ -131,8 +142,13 @@ class TenantSettings extends Component implements HasActions, HasSchemas
                 ]),
                 Tab::make('Equipment fields')->key('equipment-fields', isInheritable: false)->columns(2)->schema([
                     Text::make('Hidden fields leave the form, the equipment page and the list. Type is always required; custom fields set their own.')->columnSpanFull(),
+                    Select::make('default_asset_field')->label('Default field')->placeholder('Automatic')
+                        ->options(fn (Get $get) => collect(Tenant::CONFIGURABLE_ASSET_FIELDS)->filter(fn (string $label, string $field) => $get("asset_fields.{$field}") !== 'hidden')->all())
+                        ->helperText('Where the cursor starts when adding equipment, and after Save and add another. Automatic means Serial number, or the first field that shows.'),
                     ...collect(Tenant::CONFIGURABLE_ASSET_FIELDS)->map(fn (string $label, string $field) => ToggleButtons::make("asset_fields.{$field}")
-                        ->label($label)->inline()->grouped()->required()
+                        ->label($label)->inline()->grouped()->required()->live()
+                        // A field being hidden can no longer be the default.
+                        ->afterStateUpdated(fn (Get $get, Set $set, ?string $state) => $state === 'hidden' && $get('default_asset_field') === $field ? $set('default_asset_field', null) : null)
                         ->options(in_array($field, Tenant::NEVER_REQUIRED, true)
                             ? ['hidden' => 'Hidden', 'optional' => 'Shown']
                             : ['hidden' => 'Hidden', 'optional' => 'Optional', 'required' => 'Required']))
@@ -184,12 +200,26 @@ class TenantSettings extends Component implements HasActions, HasSchemas
                 // Every plan: warranties and end of life remind too (RemindEquipment).
                 Tab::make('Renewal reminders')->key('renewal-reminders', isInheritable: false)->schema([
                     Toggle::make('service_reminders')->label('Send renewal reminders')->live()
-                        ->helperText(fn () => app(Tenancy::class)->tenant()->hasFeature(Feature::Services) || app(Tenancy::class)->tenant()->hasFeature(Feature::Licenses)
-                            ? self::remindersIn().' before dates come up. Licenses and services remind the people on each one\'s reminder list, which anyone who can see it joins from its page. Warranties and end of life remind anyone who chose Remind me on the Renewals page.'
+                        ->helperText(fn () => self::remindsRecords()
+                            ? self::remindersIn().' before dates come up. Licenses and services remind the people on each one\'s reminder list, which anyone who can see it joins from its page, and everyone under Who is reminded. Warranties and end of life remind anyone who chose Remind me on the Renewals page.'
                             : self::remindersIn().' before warranties end and equipment reaches end of life, to anyone who chose Remind me on the Renewals page.'),
                     TextInput::make('service_reminder_days')->label('Days before')->visible(fn (Get $get) => (bool) $get('service_reminders'))
                         ->regex('/^\s*\d{1,3}(\s*,\s*\d{1,3})*\s*$/')->validationMessages(['regex' => 'Enter numbers of days separated by commas, such as 30, 7, 1.'])
                         ->helperText('One reminder on each of these days before the date, such as 30, 7, 1.'),
+                    Grid::make(1)->visible(fn (Get $get) => (bool) $get('service_reminders') && self::remindsRecords())->schema([
+                        Select::make('reminder_users')->label('Who is reminded')->multiple()->searchable()
+                            ->options(fn () => User::whereNull('deactivated_at')->orderBy('name')->pluck('name', 'public_id'))
+                            ->placeholder('Only the people on each record')
+                            ->helperText('Reminded of every service and license, on top of the people on each one\'s own list. Once this list reminds anyone, adding a record no longer puts the person adding it on its list.'),
+                        TagsInput::make('reminder_emails')->label('Also email these addresses')->placeholder('it@example.com')
+                            ->nestedRecursiveRules(['email', 'max:255'])
+                            ->validationMessages(['*.email' => 'Enter a full email address, such as it@example.com.'])
+                            ->helperText(fn () => MailSwitch::off()
+                                ? 'A shared mailbox, such as your IT team\'s. Mail is off, so these addresses get nothing until it is turned on.'
+                                : 'A shared mailbox, such as your IT team\'s. Press Enter after each one.'),
+                        Text::make(fn () => self::clientListsLine())->visible(fn () => app(Tenancy::class)->tenant()->managesClients()),
+                        Actions::make([$this->clientReminderListAction()])->visible(fn () => app(Tenancy::class)->tenant()->managesClients()),
+                    ]),
                 ]),
                 Tab::make('Checklists')->key('checklists', isInheritable: false)->visible(fn () => app(Tenancy::class)->tenant()->hasFeature(Feature::Checklists))->schema([
                     ...self::autoStart('onboard', 'Start onboarding for new employees',
@@ -229,6 +259,71 @@ class TenantSettings extends Component implements HasActions, HasSchemas
     private static function logoField(string $slot): string
     {
         return $slot === 'wide_light' ? 'logo_upload' : 'logo_upload_'.$slot;
+    }
+
+    /**
+     * Which clients have a list of their own, which replaces this one for their records, and which have one that
+     * reaches nobody, so they use this one.
+     */
+    private static function clientListsLine(): string
+    {
+        [$replacing, $unreached] = app(Tenancy::class)->tenant()->clients()->filter(fn (Organization $client) => $client->reminder_list !== null)
+            ->partition(fn (Organization $client) => ! ReminderList::client($client)->reachesNobody());
+        $names = fn ($clients) => $clients->pluck('name')->join(', ', ' and ');
+
+        $line = match ($replacing->count()) {
+            0 => 'Every client uses this list. A client can have its own instead, for its account team.',
+            1 => $names($replacing).' has its own list, which replaces this one for its records.',
+            default => $names($replacing).' have their own lists, which replace this one for their records.',
+        };
+
+        return $unreached->isEmpty() ? $line : $line.' '.$unreached->map(fn (Organization $client) => $client->name."'s")->join(', ', ' and ')
+            .($unreached->count() === 1 ? ' own list reaches nobody, so it uses this one.' : ' own lists reach nobody, so they use this one.');
+    }
+
+    /** Sets one client's own Who is reminded list. Clearing it puts the client back on the company's. */
+    public function clientReminderListAction(): Action
+    {
+        $people = fn () => User::whereNull('deactivated_at')->orderBy('name')->pluck('name', 'public_id');
+
+        return Action::make('clientReminderList')->label('Set a client\'s list')->color('gray')
+            ->visible(fn () => app(Tenancy::class)->tenant()->managesClients())
+            ->modalHeading('Who is reminded for a client')
+            ->modalDescription('Replaces the company\'s list for this client\'s services and licenses. Leave both empty to use the company\'s list again.')
+            ->schema([
+                Select::make('client')->label('Client')->required()->searchable()->live()
+                    ->options(fn () => app(Tenancy::class)->tenant()->clients()->pluck('name', 'public_id'))
+                    ->afterStateUpdated(function (?string $state, Set $set) {
+                        $client = $state ? app(Tenancy::class)->tenant()->clients()->firstWhere('public_id', $state) : null;
+                        $set('users', $client ? ReminderList::client($client)->users()->pluck('public_id')->all() : []);
+                        $set('emails', $client ? ReminderList::client($client)->emails() : []);
+                    }),
+                Select::make('users')->label('Who is reminded')->multiple()->searchable()->options($people)
+                    ->placeholder('Nobody by name'),
+                TagsInput::make('emails')->label('Also email these addresses')->placeholder('it@example.com')
+                    ->nestedRecursiveRules(['email', 'max:255'])
+                    ->validationMessages(['*.email' => 'Enter a full email address, such as it@example.com.'])
+                    ->helperText(fn () => MailSwitch::off()
+                        ? 'A shared mailbox, such as the client\'s front office. Mail is off, so these addresses get nothing until it is turned on.'
+                        : 'A shared mailbox, such as the client\'s front office. Press Enter after each one.'),
+            ])
+            ->modalSubmitActionLabel('Save list')
+            ->action(function (array $data) {
+                try {
+                    $client = app(CompanySettings::class)->saveClientReminderList(auth()->user(), $data);
+                } catch (ValidationException $e) {
+                    throw ValidationException::withMessages(collect($e->errors())->mapWithKeys(fn ($m, $k) => ["mountedActions.0.data.{$k}" => $m])->all());
+                }
+                Notification::make()->title($client->reminder_list === null ? "{$client->name} uses the company's list" : "{$client->name}'s list saved")->success()->send();
+            });
+    }
+
+    /** Whether the plan has services or licenses, the records the reminder list covers. */
+    private static function remindsRecords(): bool
+    {
+        $tenant = app(Tenancy::class)->tenant();
+
+        return $tenant->hasFeature(Feature::Services) || $tenant->hasFeature(Feature::Licenses);
     }
 
     /** Where renewal reminders reach people: their Inbox while mail is off. */

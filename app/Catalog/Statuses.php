@@ -102,4 +102,15 @@ final class Statuses
 
         $status->forceFill(['archived_at' => $archived ? now() : null])->save();
     }
+
+    /** Removes a status, for an import undone before anything used it. One carrying a role is never removed. */
+    public function delete(?Actor $actor, Status $status): void
+    {
+        Authorize::to($actor, 'catalog.manage');
+        if ($status->role !== null) {
+            throw new Conflict("{$status->name} is the status for ".mb_strtolower(Status::ROLES[$status->role]).' and cannot be deleted.');
+        }
+
+        $status->delete();
+    }
 }

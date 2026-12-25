@@ -2,7 +2,6 @@
 
 namespace App\Livewire\Employees;
 
-use App\Actions\ImportEmployees;
 use App\Catalog\OrganizationLists;
 use App\Features\Feature;
 use App\Filament\Action;
@@ -19,7 +18,6 @@ use App\Tenancy\Tenancy;
 use Closure;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
-use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -39,11 +37,11 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Title;
 use Livewire\Component;
-use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
 /**
- * The people equipment is assigned to. Viewing needs people.view, adding,
- * editing and importing people.manage. Packages add sections above the table (Slot::Employees).
+ * The people equipment is assigned to. Viewing needs employees.view, adding and editing employees.manage. Importing them
+ * happens on Incoming updates, which this page links to for anyone with imports.run. Packages add sections above the
+ * table (Slot::Employees).
  */
 #[Layout('layouts::tenant')]
 #[Title('Employees')]
@@ -124,25 +122,9 @@ class EmployeeIndex extends Component implements HasActions, HasSchemas, HasTabl
                     ),
             ])
             ->headerActions([
-                Action::make('import')->label('Import CSV')->color('gray')->icon('heroicon-o-arrow-up-tray')
-                    ->visible($canManage)
-                    ->modalDescription('A header row with a name column, plus any of email, location, department, job_title, phone, mobile and extension. A row whose email is already here updates that employee, and a location or department not in the list is added to it.')
-                    ->schema([
-                        FileUpload::make('file')->label('CSV file')->required()->storeFiles(false)
-                            ->acceptedFileTypes(['text/csv', 'text/plain', 'application/vnd.ms-excel'])->maxSize(2048),
-                    ])
-                    ->action(function (array $data, ImportEmployees $import) {
-                        /** @var TemporaryUploadedFile $file */
-                        $file = $data['file'];
-                        $result = $import(auth()->user(), $file->getRealPath());
-
-                        Notification::make()
-                            ->title("Added {$result['added']}, updated {$result['updated']}")
-                            ->body($result['skipped'] ? 'Skipped: '.implode(' ', $result['skipped']) : null)
-                            ->{$result['skipped'] ? 'warning' : 'success'}()
-                            ->persistent((bool) $result['skipped'])
-                            ->send();
-                    }),
+                Action::make('import')->label('Import CSV')->color('gray')
+                    ->visible(fn () => auth()->user()->can('imports.run') && ! app(Tenancy::class)->viewingAllOrganizations())
+                    ->url(fn () => route('incoming.index', ['records' => 'employees'])),
                 Action::make('create')->label('Add employee')
                     ->visible($canManage)
                     ->schema([

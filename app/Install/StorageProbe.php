@@ -2,8 +2,10 @@
 
 namespace App\Install;
 
+use App\Support\OutboundFailure;
 use Aws\Exception\AwsException;
 use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Throwable;
@@ -37,10 +39,16 @@ class StorageProbe
             $read = $storage->get($path);
             $storage->delete($path);
         } catch (Throwable $e) {
+            OutboundFailure::log('Storage check failed', $e, ['endpoint' => OutboundFailure::redact((string) ($disk['endpoint'] ?? '')), 'bucket' => $disk['bucket']],
+                [(string) $disk['secret']]);
+
             throw new InstallStepFailed("TekStacks could not use the bucket {$disk['bucket']}: ".$this->providerError($e, (string) $disk['secret']).' Check the endpoint, region, bucket and keys, then try again.');
         }
 
         if ($read !== self::BODY) {
+            Log::warning('Storage check failed', ['endpoint' => OutboundFailure::redact((string) ($disk['endpoint'] ?? '')), 'bucket' => $disk['bucket'],
+                'error' => 'The bucket accepted a file but returned something different.']);
+
             throw new InstallStepFailed("The bucket {$disk['bucket']} accepted a file but returned something different. Check that the endpoint is an S3 compatible store.");
         }
     }

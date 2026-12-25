@@ -8,11 +8,13 @@ use App\Models\ApiToken;
 use App\Models\File;
 use App\Models\FileVersion;
 use App\Models\User;
+use App\Support\OutboundFailure;
 use App\Tenancy\Tenancy;
 use App\Writes\Authorize;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Imagick;
@@ -45,7 +47,7 @@ class SaveFile
 
         $mime = $upload->getMimeType() ?: 'application/octet-stream';
         if (in_array($mime, File::IMAGE_TYPES, true)) {
-            $this->thumbnail($upload, $this->storage->disk($target, $tenant), $path);
+            $this->thumbnail($upload, $this->storage->disk($target, $tenant), $path, $target);
         }
 
         return $this->record($file, $by, ApiToken::noteFor($actor, $note), [
@@ -61,7 +63,7 @@ class SaveFile
      * A small JPEG beside an uploaded image (RecordPhotos::thumb), for the Files list and the file's page. The image
      * itself is kept as it came. An image Imagick cannot read simply has no thumbnail; the full image is shown instead.
      */
-    private function thumbnail(UploadedFile $upload, Filesystem $disk, string $path): void
+    private function thumbnail(UploadedFile $upload, Filesystem $disk, string $path, string $storage): void
     {
         try {
             $image = new Imagick;
@@ -71,10 +73,20 @@ class SaveFile
             $image->stripImage();
             $image->setImageFormat('jpeg');
             $image->setImageCompressionQuality(80);
-            $disk->put(RecordPhotos::thumb($path), $image->getImagesBlob());
+            $blob = $image->getImagesBlob();
             $image->clear();
         } catch (Throwable) {
             // No thumbnail; FileImageController falls back to the image.
+            return;
+        }
+
+        $where = ['storage' => $storage, 'path' => RecordPhotos::thumb($path)];
+        try {
+            if ($disk->put(RecordPhotos::thumb($path), $blob) === false) {
+                Log::warning('File thumbnail could not be stored', $where + ['error' => 'The store did not confirm the write.']);
+            }
+        } catch (Throwable $e) {
+            OutboundFailure::log('File thumbnail could not be stored', $e, $where);
         }
     }
 

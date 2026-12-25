@@ -2,11 +2,13 @@
 
 namespace App\Maps;
 
+use App\Support\OutboundFailure;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use LogicException;
 
@@ -39,7 +41,8 @@ class OpenStreetMap implements MapProvider
             return null;
         }
 
-        $response = Cache::lock('maps:nominatim', 30)->block(30, function () use ($address) {
+        $where = ['host' => (string) parse_url((string) config('services.location.openstreetmap.nominatim'), PHP_URL_HOST)];
+        $response = Cache::lock('maps:nominatim', 30)->block(30, function () use ($address, $where) {
             $wait = (int) Cache::get('maps:nominatim:last', 0) + 1000 - now()->getTimestampMs();
             if ($wait > 0) {
                 Sleep::for($wait)->milliseconds();
@@ -50,13 +53,28 @@ class OpenStreetMap implements MapProvider
                     ->withUserAgent($this->userAgent())->acceptJson()->timeout(10)
                     ->get('/search', ['q' => mb_substr($address, 0, 200), 'format' => 'jsonv2', 'limit' => 1])
                     ->throw();
+            } catch (RequestException $e) {
+                OutboundFailure::log('Geocoding failed', $e->response, $where);
+
+                throw $e;
+            } catch (ConnectionException $e) {
+                OutboundFailure::log('Geocoding failed', $e, $where);
+
+                throw $e;
             } finally {
                 Cache::put('maps:nominatim:last', now()->getTimestampMs(), 60);
             }
         });
 
+        if (! is_array($response->json())) {
+            OutboundFailure::log('Geocoding reply refused', $response, $where);
+
+            return null;
+        }
         $place = $response->json('0');
         if (! is_array($place) || ! is_numeric($place['lat'] ?? null) || ! is_numeric($place['lon'] ?? null)) {
+            Log::info('Geocoding found no place', $where);
+
             return null;
         }
 

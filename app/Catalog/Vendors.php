@@ -93,6 +93,14 @@ final class Vendors
         $vendor->forceFill(['archived_at' => $archived ? now() : null])->save();
     }
 
+    /** Removes a vendor, for an import undone before anything used it. */
+    public function delete(?Actor $actor, Vendor $vendor): void
+    {
+        Authorize::to($actor, 'catalog.manage');
+
+        $vendor->delete();
+    }
+
     /**
      * Text trimmed and empty text null; phone and email entries with nothing in them dropped, as a form's empty row is.
      * A form's lists are keyed by row; they are taken in order. Anything else is passed on for the rules to refuse.

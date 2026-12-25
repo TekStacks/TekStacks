@@ -122,11 +122,20 @@ final class DeviceFields
         return array_intersect_key(TypeSpecs::for($typeKey), array_flip(TypeSpecs::MODEL_LEVEL));
     }
 
+    /**
+     * Port runs as an entry stores them: count, kind, speed and PoE, in order, empty values as null.
+     *
+     * @param  ?array<array-key, array<string, mixed>>  $runs
+     * @return ?list<array{count: int, kind: string, speed: ?string, poe: ?string}> null when there are none
+     */
+    public static function portRuns(?array $runs): ?array
+    {
+        return array_values(array_map(fn (array $r) => ['count' => (int) $r['count'], 'kind' => $r['kind'], 'speed' => ($r['speed'] ?? null) ?: null, 'poe' => ($r['poe'] ?? null) ?: null], $runs ?? [])) ?: null;
+    }
+
     /** The form's values as the entry's columns. @return array<string, mixed> */
     public static function attributes(array $data): array
     {
-        $runs = array_values(array_map(fn (array $r) => ['count' => (int) $r['count'], 'kind' => $r['kind'], 'speed' => ($r['speed'] ?? null) ?: null, 'poe' => ($r['poe'] ?? null) ?: null], $data['port_runs'] ?? []));
-
         return [
             'make' => trim((string) $data['make']), 'model' => trim((string) $data['model']), 'part_number' => ($data['part_number'] ?? null) ?: null,
             'match_key' => ModelMatch::key((string) $data['model']),
@@ -138,7 +147,7 @@ final class DeviceFields
             'poe_budget_w' => filled($data['poe_budget_w'] ?? null) ? (int) $data['poe_budget_w'] : null,
             'max_draw_w' => filled($data['max_draw_w'] ?? null) ? (int) $data['max_draw_w'] : null,
             'typical_draw_w' => filled($data['typical_draw_w'] ?? null) ? (int) $data['typical_draw_w'] : null,
-            'datasheet_url' => ($data['datasheet_url'] ?? null) ?: null, 'port_runs' => $runs ?: null,
+            'datasheet_url' => ($data['datasheet_url'] ?? null) ?: null, 'port_runs' => self::portRuns($data['port_runs'] ?? null),
             'specs' => array_filter(array_intersect_key($data['specs'] ?? [], self::specFields($data['type_key'] ?? null)), fn ($v) => $v !== null && $v !== '') ?: null,
         ];
     }

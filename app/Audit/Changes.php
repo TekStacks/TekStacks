@@ -17,6 +17,7 @@ use App\Models\Organization;
 use App\Models\PowerCircuit;
 use App\Models\Rack;
 use App\Models\Room;
+use App\Models\Service;
 use App\Models\Status;
 use App\Models\Subnet;
 use App\Models\User;
@@ -50,6 +51,7 @@ final class Changes
         'source_asset_id' => Asset::class, 'a_location_id' => Location::class, 'z_location_id' => Location::class,
         'user_id' => User::class, 'default_for_user_id' => User::class, 'invited_by_user_id' => User::class,
         'assigned_to_user_id' => User::class, 'completed_by_user_id' => User::class, 'created_by_user_id' => User::class,
+        'dns_service_id' => Service::class,
     ];
 
     /**

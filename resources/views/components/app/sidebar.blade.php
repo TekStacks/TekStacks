@@ -12,6 +12,7 @@
         ['route' => 'tenant.home', 'icon' => 'heroicon-o-home', 'label' => 'Home'],
         ['can' => 'tasks.manage', 'route' => 'tasks.index', 'icon' => 'heroicon-o-check-circle', 'label' => 'Tasks'],
         ['route' => 'inbox', 'icon' => 'heroicon-o-envelope', 'label' => 'Inbox', 'when' => app(\App\Inbox\InboxMessages::class)->shownTo($user)],
+        ['can' => 'incoming.review', 'route' => 'incoming.index', 'icon' => 'heroicon-o-inbox-arrow-down', 'label' => 'Incoming updates', 'component' => \App\Livewire\Imports\IncomingUpdatesLink::class],
     ])->filter(fn ($item) => ($item['when'] ?? true) && (! isset($item['can']) || $user->can($item['can'])))
         ->map(fn ($item) => $item + ['href' => route($item['route']), 'active' => request()->routeIs($item['route'])])
         ->concat(($registered['Main'] ?? collect())->map(fn ($item) => [
@@ -47,11 +48,19 @@
         // Backups, the install's nightly backup (#544): only where the install serves one company.
         ['can' => 'settings.manage', 'route' => 'settings.backups', 'label' => 'Backups', 'when' => app(\App\Backup\NightlyBackup::class)->offered(), 'position' => 77],
         ['can' => 'settings.manage', 'route' => 'settings.updates', 'label' => 'Updates', 'when' => app(\App\Install\ReleaseCheck::class)->offered(), 'position' => 78],
+        ['can' => 'settings.manage', 'route' => 'settings.ip-location', 'label' => 'IP location', 'position' => 79],
         ['can' => 'settings.manage', 'route' => 'storage.settings', 'label' => 'Storage', 'when' => $tenancy->tenant()->hasFeature(\App\Features\Feature::OwnStorage), 'position' => 80],
+        ['can' => 'sources.manage', 'route' => 'settings.sources', 'label' => 'Sources', 'position' => 65],
         ['can' => 'audit.view', 'route' => 'activity.index', 'label' => 'Activity', 'position' => 100],
     ])->filter(fn ($item) => ($item['when'] ?? true) && $user->can($item['can']));
     $administration = $withPackages($administration, 'Administration');
-    $resources = collect([['label' => 'Help guides', 'icon' => 'heroicon-o-book-open', 'href' => app(\App\Support\SiteLinks::class)->help(), 'active' => false, 'newTab' => true, 'position' => 20]])
+    $resources = collect([
+        ['label' => 'Help guides', 'icon' => 'heroicon-o-book-open', 'href' => app(\App\Support\SiteLinks::class)->help(), 'active' => false, 'newTab' => true, 'position' => 20],
+        ['label' => 'DNS report', 'icon' => 'heroicon-o-globe-alt', 'href' => route('resources.dns'), 'active' => request()->routeIs('resources.dns'), 'position' => 25],
+        ['label' => 'Whois', 'icon' => 'heroicon-o-identification', 'href' => route('resources.whois'), 'active' => request()->routeIs('resources.whois'), 'position' => 30],
+        ['label' => 'Mail check', 'icon' => 'heroicon-o-envelope', 'href' => route('resources.mail-check'), 'active' => request()->routeIs('resources.mail-check'), 'position' => 40],
+        ['label' => 'IP lookup', 'icon' => 'heroicon-o-map-pin', 'href' => route('resources.ip-lookup'), 'active' => request()->routeIs('resources.ip-lookup'), 'position' => 50],
+    ])
         ->concat(($registered['Resources'] ?? collect())->map(fn ($item) => [
             'label' => $item->label, 'icon' => $item->icon, 'href' => $item->href(), 'active' => $item->isActive(),
             'position' => $item->position, 'component' => $item->component,

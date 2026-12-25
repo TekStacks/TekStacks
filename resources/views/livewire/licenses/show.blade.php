@@ -28,9 +28,15 @@
                         @if ($line = $license->expiryLine())<x-filament::badge :color="$license->expiryColor()">{{ $line }}</x-filament::badge>@endif
                     </p>
                 </div>
-                <div class="flex items-center gap-1">
+                <div class="flex flex-wrap items-center gap-1">
                     @if ($license->expires_on && $license->status === 'active')
-                        {{ ($this->remindMeAction)(['license' => $license->public_id]) }}
+                        <div class="mr-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                            @foreach (['remindMe' => ($this->remindMeAction)(['license' => $license->public_id]), 'chooseSubscribers' => ($this->chooseSubscribersAction)(['license' => $license->public_id]), 'reminders' => $license->term !== 'perpetual' ? ($this->remindersAction)(['license' => $license->public_id]) : null] as $name => $action)
+                                @if ($action?->isVisible())
+                                    <span wire:key="license-{{ $license->public_id }}-{{ $name }}">{{ $action }}</span>
+                                @endif
+                            @endforeach
+                        </div>
                     @endif
                     {{ ($this->editLicenseAction)(['license' => $license->public_id]) }}
                     {{ ($this->deleteLicenseAction)(['license' => $license->public_id]) }}
@@ -65,6 +71,25 @@
                 @endif
             </dl>
             @if ($license->notes)<p class="mt-3 whitespace-pre-line text-sm">{{ $license->notes }}</p>@endif
+            @if ($license->expires_on && $license->status === 'active')
+                @php($reminded = $reminderList->names($license->subscribers))
+                <p class="mt-3 text-xs text-gray-500 break-words dark:text-gray-400" data-reminded>
+                    @if ($license->term === 'perpetual')
+                        Perpetual: no renewal reminders.
+                    @elseif ($license->reminders_off)
+                        Reminders are off for this license. Nobody is reminded, not even {{ $reminderList->whose() }} list.
+                    @elseif (! $remindersOn)
+                        Reminders are off for the company. An Admin can turn them on in Settings, Renewal reminders.
+                    @elseif ($reminded['listed'] === [] && $reminded['extra'] === [])
+                        Nobody is reminded.
+                    @else
+                        Reminded: {{ collect($reminded['listed'])->join(', ', ' and ') }}{{ $reminded['listed'] !== [] ? ' from '.$reminderList->whose().' list' : '' }}{{ $reminded['listed'] !== [] && $reminded['extra'] !== [] ? ', and ' : '' }}{{ collect($reminded['extra'])->join(', ', ' and ') }}.
+                        @if ($listedMe)
+                            You are reminded through {{ $reminderList->whose() }} list.
+                        @endif
+                    @endif
+                </p>
+            @endif
 
             <div class="mt-5 flex items-center justify-between gap-2">
                 <h3 class="text-xs font-semibold text-gray-500 dark:text-gray-400">Seats</h3>

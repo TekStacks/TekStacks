@@ -40,7 +40,7 @@ class License extends Model
     protected function casts(): array
     {
         return ['license_key' => 'encrypted', 'seats' => 'integer', 'purchased_on' => 'date', 'expires_on' => 'date', 'auto_renew' => 'boolean',
-            'cost' => 'decimal:2', 'reminded_on' => 'date'];
+            'cost' => 'decimal:2', 'reminded_on' => 'date', 'reminders_off' => 'boolean'];
     }
 
     /** @return BelongsTo<Software, $this> */

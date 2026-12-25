@@ -13,9 +13,11 @@ import { registerDocDraft } from './doc-draft';
 import { registerDocTree } from './doc-tree';
 import { registerSidebarTip } from './sidebar-tip';
 import { registerImageFocus } from './image-focus';
+import { reviewFocus } from './review-focus';
 import './scanner';
 
 registerSidebarTip();
+window.reviewFocus = reviewFocus;
 
 // Theme: system (the default), light or dark. A saved choice lives in this browser; with none saved the page
 // follows the operating system, live.

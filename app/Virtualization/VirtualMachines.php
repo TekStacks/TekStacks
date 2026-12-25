@@ -86,6 +86,14 @@ final class VirtualMachines
         });
     }
 
+    /** Removes a virtual machine, for an import undone before anything used it. */
+    public function delete(?Actor $actor, VirtualMachine $vm): void
+    {
+        Authorize::to($actor, 'network.manage');
+
+        $vm->delete();
+    }
+
     /**
      * @param  array<string, mixed>  $data
      * @return array{0: array<string, mixed>, 1: list<string>}

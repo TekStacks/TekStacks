@@ -2,6 +2,7 @@
 
 namespace App\Catalog;
 
+use App\Support\OutboundFailure;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Throwable;
@@ -40,6 +41,10 @@ class LibraryDownload
             if (! File::moveDirectory($incoming, $path)) {
                 throw new LibraryDownloadFailed("The device library was unpacked to {$incoming} but could not be moved to {$path}.");
             }
+        } catch (LibraryDownloadFailed $e) {
+            OutboundFailure::log('Device library download failed', $e, ['host' => (string) parse_url($url, PHP_URL_HOST)]);
+
+            throw $e;
         } finally {
             File::delete($archive);
             File::deleteDirectory($incoming);

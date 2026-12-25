@@ -21,6 +21,7 @@ enum Feature: string implements FeatureKey
     case LabelTemplates = 'label_templates';
     case PlatformFiles = 'platform_files';
     case Vault = 'vault';
+    case OutsideSources = 'outside_sources';
 
     public function label(): string
     {
@@ -36,6 +37,7 @@ enum Feature: string implements FeatureKey
             self::LabelTemplates => 'Label templates',
             self::PlatformFiles => 'Uploads on TekStacks storage',
             self::Vault => 'Vault',
+            self::OutsideSources => 'Outside sources',
         };
     }
 
@@ -54,6 +56,7 @@ enum Feature: string implements FeatureKey
             self::LabelTemplates => 'Label sizes and layouts for thermal printers, with Code 128 barcodes. Without it, everyone gets the standard 2.25 x 1.25 inch label.',
             self::PlatformFiles => 'Uploaded files can be kept on TekStacks storage. Off, uploads need the company\'s own storage; documentation attachments and snippets still use TekStacks storage.',
             self::Vault => 'Encrypted secrets on equipment, software, services and circuits (passwords, tokens, keys, certificates), and config backups of network equipment, behind their own permissions.',
+            self::OutsideSources => 'Connecting outside tools that send incoming updates, each with its own saved credentials. Spreadsheet imports are on every plan.',
         };
     }
 
@@ -72,6 +75,7 @@ enum Feature: string implements FeatureKey
             self::LabelTemplates => 'Your own label sizes and layouts, with Code 128 barcodes, for Zebra and other thermal printers.',
             self::PlatformFiles => null,
             self::Vault => 'Encrypted passwords, keys and certificates on the equipment they belong to, and config backups.',
+            self::OutsideSources => 'Bring records in from the other tools you use, reviewed before anything changes.',
         };
     }
 

@@ -93,6 +93,27 @@ class Tenancy
         $this->allOrganizations = false;
     }
 
+    /**
+     * Run a callback in one of this tenant's organizations, then put back the organization, or all clients, in view
+     * before.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $callback
+     * @return T
+     */
+    public function inOrganization(Organization $organization, callable $callback): mixed
+    {
+        [$previous, $previousAll] = [$this->organization, $this->allOrganizations];
+        $this->useOrganization($organization);
+
+        try {
+            return $callback();
+        } finally {
+            [$this->organization, $this->allOrganizations] = [$previous, $previousAll];
+        }
+    }
+
     /** See every client at once. Creating organization owned rows is refused until one is chosen. */
     public function useAllOrganizations(): void
     {

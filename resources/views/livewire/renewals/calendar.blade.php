@@ -132,7 +132,11 @@
             @else
                 Get {{ $mailOff ? 'a reminder in your Inbox' : 'an email' }} before warranties end and equipment reaches end of life, on your company's reminder days.
             @endif
-            Licenses and services remind the people on each one's own reminder list, from its page.
+            @if (app(\App\Tenancy\Tenancy::class)->tenant()->managesClients())
+                Licenses and services remind everyone on the reminder list in Settings (the client's own where it has one, else the company's), and the people on each one's own list, from its page.
+            @else
+                Licenses and services remind everyone on the company's reminder list in Settings, and the people on each one's own list, from its page.
+            @endif
         </p>
         @unless ($remindersOn)
             <p class="mt-2 text-sm text-gray-500">Reminders are turned off for your company. An Admin can turn them on in Settings, Renewal reminders.</p>

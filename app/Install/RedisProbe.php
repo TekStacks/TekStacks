@@ -2,7 +2,9 @@
 
 namespace App\Install;
 
+use App\Support\OutboundFailure;
 use Redis;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -32,15 +34,15 @@ class RedisProbe
         $redis = new Redis;
         try {
             if (! @$redis->connect($host, $port, self::TIMEOUT_SECONDS)) {
-                throw new InstallStepFailed($this->unreachable($host, $port, 'connection failed'));
+                throw new RuntimeException('connection failed');
             }
             if ($password !== null && $password !== '' && ! @$redis->auth($password)) {
-                throw new InstallStepFailed($this->refused($host, $port));
+                throw new RuntimeException('AUTH refused: '.($redis->getLastError() ?? 'invalid password'));
             }
             $redis->ping();
-        } catch (InstallStepFailed $e) {
-            throw $e;
         } catch (Throwable $e) {
+            OutboundFailure::log('Installer Redis check failed', $e, ['host' => $host, 'port' => $port], [$password]);
+
             throw new InstallStepFailed(preg_match('/WRONGPASS|NOAUTH|invalid password|AUTH/i', $e->getMessage()) === 1
                 ? $this->refused($host, $port)
                 : $this->unreachable($host, $port, $e->getMessage()));

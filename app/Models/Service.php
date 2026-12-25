@@ -5,10 +5,12 @@ namespace App\Models;
 use App\Audit\Audited;
 use App\Models\Concerns\HasPublicId;
 use App\Tenancy\Concerns\BelongsToOrganization;
+use App\Tenancy\OrganizationScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
@@ -25,6 +27,9 @@ class Service extends Model
 
     public const KINDS = ['domain' => 'Domain', 'certificate' => 'SSL certificate', 'hosting' => 'Hosting', 'subscription' => 'Subscription', 'support' => 'Support contract', 'other' => 'Other'];
 
+    /** The kinds that read Active, Expiring, Expired or Let go, with Let go in place of a status. */
+    public const KINDS_WITH_STATES = ['domain', 'certificate'];
+
     public const TERMS = ['month' => 'Month', 'year' => 'Year', '2_years' => '2 years', '3_years' => '3 years', 'one_time' => 'One time'];
 
     public const STATUSES = ['active' => 'Active', 'cancelled' => 'Canceled'];
@@ -33,18 +38,30 @@ class Service extends Model
     private const TERM_MONTHS = ['month' => 1, 'year' => 12, '2_years' => 24, '3_years' => 36];
 
     protected $fillable = ['name', 'kind', 'vendor_id', 'internal', 'account_number', 'provider_id', 'reference', 'portal_url', 'cost', 'term', 'quantity',
-        'purchased_on', 'expires_on', 'auto_renew', 'status', 'dns_host', 'hostnames', 'notes'];
+        'purchased_on', 'expires_on', 'auto_renew', 'status', 'dns_host', 'dns_service_id', 'hostnames', 'issuer', 'notes'];
 
     protected function casts(): array
     {
         return ['cost' => 'decimal:2', 'quantity' => 'integer', 'purchased_on' => 'date', 'expires_on' => 'date', 'auto_renew' => 'boolean', 'internal' => 'boolean',
-            'checked_at' => 'datetime', 'found_expires_on' => 'date', 'reminded_on' => 'date'];
+            'checked_at' => 'datetime', 'found_expires_on' => 'date', 'check_failures' => 'integer', 'checks_notice_owed' => 'array', 'reminded_on' => 'date', 'reminders_off' => 'boolean'];
     }
 
     /** @return BelongsTo<Vendor, $this> */
     public function vendor(): BelongsTo
     {
         return $this->belongsTo(Vendor::class);
+    }
+
+    /** The service a domain's DNS is hosted at, one of its client's. @return BelongsTo<Service, $this> */
+    public function dnsService(): BelongsTo
+    {
+        return $this->belongsTo(Service::class, 'dns_service_id')->withoutGlobalScope(OrganizationScope::class);
+    }
+
+    /** The domains whose DNS is hosted at it, by name. @return HasMany<Service, $this> */
+    public function dnsDomains(): HasMany
+    {
+        return $this->hasMany(Service::class, 'dns_service_id')->withoutGlobalScope(OrganizationScope::class)->orderBy('name');
     }
 
     /** The users reminded before it expires. @return BelongsToMany<User, $this> */
@@ -85,12 +102,12 @@ class Service extends Model
         return $this->expires_on ? (int) now()->startOfDay()->diffInDays($this->expires_on, false) : null;
     }
 
-    /** "Expires in 12 days", "Expired 3 days ago", "Renews automatically in 40 days". */
+    /** "Expires in 12 days", "Expired 3 days ago", "Renews automatically in 40 days", "Canceled", or "Let go" for a domain or certificate. */
     public function expiryLine(): ?string
     {
         $days = $this->daysLeft();
         if ($days === null || $this->status === 'cancelled') {
-            return $this->status === 'cancelled' ? 'Canceled' : null;
+            return $this->status === 'cancelled' ? ($this->state() ?? 'Canceled') : null;
         }
 
         return match (true) {
@@ -98,6 +115,31 @@ class Service extends Model
             $days === 0 => ($this->auto_renew ? 'Renews' : 'Expires').' today',
             default => ($this->auto_renew ? 'Renews automatically' : 'Expires').' in '.trans_choice(':count day|:count days', $days),
         };
+    }
+
+    /**
+     * A domain's or certificate's state: "Let go" when dropped on purpose, else Active, Expiring within 30 days, or
+     * Expired. Null for other kinds.
+     */
+    public function state(): ?string
+    {
+        if (! $this->hasStates()) {
+            return null;
+        }
+        $days = $this->daysLeft();
+
+        return match (true) {
+            $this->status === 'cancelled' => 'Let go',
+            $days !== null && $days < 0 => 'Expired',
+            $days !== null && $days <= 30 => 'Expiring',
+            default => 'Active',
+        };
+    }
+
+    /** Whether it reads Active, Expiring, Expired or Let go, with Let go in place of a status: a domain or a certificate. */
+    public function hasStates(): bool
+    {
+        return in_array($this->kind, self::KINDS_WITH_STATES, true);
     }
 
     /** Filament color for the days left: past is danger, within 30 days warning. */
@@ -126,11 +168,14 @@ class Service extends Model
         return $months ? ($this->expires_on ?? now())->copy()->addMonthsNoOverflow($months) : null;
     }
 
-    /** "$120.00 a year", "$6.00 a month for 25". */
+    /** "$120.00 a year", "$6.00 a month for 25", or the amount alone on a domain. */
     public function costLine(): ?string
     {
         if ($this->cost === null) {
             return null;
+        }
+        if ($this->kind === 'domain') {
+            return '$'.number_format((float) $this->cost, 2);
         }
         $per = match ($this->term) {
             'month' => ' a month', 'year' => ' a year', '2_years' => ' every 2 years', '3_years' => ' every 3 years', 'one_time' => ' once', default => '',

@@ -9,6 +9,7 @@ use App\Models\License;
 use App\Models\Software;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Renewals\ReminderList;
 use App\Services\Services;
 use App\Writes\Authorize;
 use App\Writes\Conflict;
@@ -50,7 +51,7 @@ final class Licenses
     }
 
     /**
-     * Adds a license to a piece of software, in its client. A user who adds one is reminded of it.
+     * Adds a license to a piece of software, in its client. A user who adds one is reminded of it while the reminder list for its client reaches nobody.
      *
      * @param  array<string, mixed>  $data  the license's fillable fields; vendor_id an integer key in the tenant
      */
@@ -62,7 +63,7 @@ final class Licenses
         $license->software()->associate($software);
         $license->organization_id = $software->organization_id;
         $license->save();
-        if ($actor instanceof User) {
+        if ($actor instanceof User && ReminderList::for($license->organization)->reachesNobody()) {
             $license->subscribers()->attach($actor->getKey());
         }
 
@@ -70,7 +71,7 @@ final class Licenses
     }
 
     /**
-     * Changes a license. An empty key keeps the one stored.
+     * Changes a license. An empty key keeps the one stored; a new one is logged as replaced, without the key.
      *
      * @param  array<string, mixed>  $data
      */
@@ -78,7 +79,12 @@ final class Licenses
     {
         $this->authorize($actor);
 
-        $license->update($this->validated($license, $data));
+        $license->fill($this->validated($license, $data));
+        $keyReplaced = $license->isDirty('license_key');
+        $license->save();
+        if ($keyReplaced) {
+            Audit::record('license', 'key_replaced', $license);
+        }
 
         return $license;
     }
@@ -111,7 +117,38 @@ final class Licenses
     {
         Authorize::to($actor, 'licenses.view', Feature::Licenses);
 
-        $remind ? $license->subscribers()->syncWithoutDetaching([$actor->getKey()]) : $license->subscribers()->detach($actor->getKey());
+        $changed = $remind ? $license->subscribers()->syncWithoutDetaching([$actor->getKey()])['attached'] !== [] : $license->subscribers()->detach($actor->getKey()) > 0;
+        if ($changed) {
+            $this->recordReminded($license);
+        }
+    }
+
+    /**
+     * Sets the people reminded of a license, on top of its reminder list.
+     *
+     * @param  list<int>  $users  user keys in the tenant
+     */
+    public function subscribers(?Actor $actor, License $license, array $users): void
+    {
+        $this->authorize($actor);
+        Validator::make(['users' => $users], [
+            'users' => ['array'],
+            'users.*' => ['integer', fn (string $attribute, mixed $value, \Closure $fail) => User::whereKey($value)->exists() || $fail('Pick one of the listed people.')],
+        ])->validate();
+
+        $changes = $license->subscribers()->sync($users);
+        if ($changes['attached'] !== [] || $changes['detached'] !== []) {
+            $this->recordReminded($license);
+        }
+        $license->unsetRelation('subscribers');
+    }
+
+    /** Turns its reminders off, so nobody is reminded of it, or back on for its reminder list and its own people. */
+    public function reminders(?Actor $actor, License $license, bool $on): void
+    {
+        $this->authorize($actor);
+
+        $license->forceFill(['reminders_off' => ! $on])->save();
     }
 
     /** The key in full. A read, but every one is audited, so it needs licenses.manage like a write. */
@@ -122,6 +159,12 @@ final class Licenses
         Audit::record('license', 'key_revealed', $license);
 
         return $license->license_key;
+    }
+
+    /** Logs who is now reminded of a license, beyond its reminder list. */
+    private function recordReminded(License $license): void
+    {
+        Audit::record('license', 'reminded_changed', $license, ['reminded' => $license->subscribers()->orderBy('users.name')->pluck('users.name')->all()]);
     }
 
     private function authorize(?Actor $actor): void

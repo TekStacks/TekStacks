@@ -2,11 +2,13 @@
     $holding = $asset->currentCustody;
     $fields = $asset->type?->specFields() ?? [];
     $tenant = app(\App\Tenancy\Tenancy::class)->tenant();
-    $row = fn ($label, $value, ?string $field = null) => filled($value) && ($field === null || $tenant->showsAssetField($field)) ? ['label' => $label, 'value' => $value] : null;
+    // An imported field (named by its import key in $from) carries where it came from and when.
+    $row = fn ($label, $value, ?string $field = null, ?string $from = null) => filled($value) && ($field === null || $tenant->showsAssetField($field))
+        ? ['label' => $label, 'value' => $value, 'origin' => $from === null ? null : ($origins[$from] ?? null)] : null;
     $details = array_filter([
-        $row('Type', $asset->type?->name),
-        $row('Make', $asset->manufacturer?->name, 'manufacturer_id'),
-        $row('Model', $asset->model, 'model'),
+        $row('Type', $asset->type?->name, null, 'type'),
+        $row('Make', $asset->manufacturer?->name, 'manufacturer_id', 'make'),
+        $row('Model', $asset->model, 'model', 'model'),
         // A reference only: the equipment keeps its own details, and nothing about it reaches a shared library.
         $row(($shared = \Illuminate\Support\Facades\Route::has('library.devices')) ? 'Device library' : 'Device model', ($entry = $asset->device_model_id ? \App\Models\DeviceModel::find($asset->device_model_id) : null)
             ? new \Illuminate\Support\HtmlString(($shared ? '<a class="underline" href="'.e(route('library.devices', ['tableSearch' => $entry->model])).'">'.e($entry->label()).'</a> '.($entry->isVerified() ? 'Verified' : 'Community') : e($entry->label()))
@@ -16,38 +18,38 @@
         $row('Datasheet', $entry && preg_match('#^https?://#i', (string) $entry->datasheet_url)
             ? new \Illuminate\Support\HtmlString('<a class="underline" href="'.e($entry->datasheet_url).'" target="_blank" rel="noopener noreferrer">From the maker</a>')
             : null),
-        $row(\App\Assets\MakeIdentifiers::serialLabel($asset->manufacturer?->key), $asset->serial_number, 'serial_number'),
+        $row(\App\Assets\MakeIdentifiers::serialLabel($asset->manufacturer?->key), $asset->serial_number, 'serial_number', 'serial_number'),
         ...collect(\App\Assets\MakeIdentifiers::derived($asset->manufacturer?->key, $asset->serial_number))->map(fn ($value, $label) => $row($label, $value, 'serial_number'))->values()->all(),
         ...collect($asset->manufacturer?->identifierFields() ?? [])->map(fn ($label, $key) => $row($label, $asset->identifiers[$key] ?? null))->values()->all(),
         $row('Asset tag', $this->retagAction->isVisible()
             ? new \Illuminate\Support\HtmlString(e($asset->asset_tag ?? 'None').' '.$this->retagAction->toHtml())
-            : $asset->asset_tag, 'asset_tag'),
-        $row('Name or hostname', $asset->name, 'name'),
+            : $asset->asset_tag, 'asset_tag', 'asset_tag'),
+        $row('Name or hostname', $asset->name, 'name', 'name'),
         $row('Condition', $asset->condition?->label(), 'condition'),
     ]);
     $where = array_filter([
-        $row('Location', $asset->location ? new \Illuminate\Support\HtmlString('<a class="underline" href="'.e(route('locations.show', $asset->location)).'">'.e($asset->location->name).'</a>') : null, 'location_id'),
+        $row('Location', $asset->location ? new \Illuminate\Support\HtmlString('<a class="underline" href="'.e(route('locations.show', $asset->location)).'">'.e($asset->location->name).'</a>') : null, 'location_id', 'location'),
         $row('Room', $asset->room && $tenant->hasFeature(\App\Features\Feature::Network) && auth()->user()->can('network.view')
             ? new \Illuminate\Support\HtmlString('<a class="underline" href="'.e(route('network.rooms.show', $asset->room)).'">'.e($asset->room->name).'</a>')
             : $asset->room?->name, 'room'),
         $row('Label', $asset->asset_tag ? new \Illuminate\Support\HtmlString(e($asset->label_printed_at ? 'Printed '.$asset->label_printed_at->local()->toFormattedDateString() : 'Not printed yet').' '.$this->markUnprintedAction->toHtml()) : null),
-        $row('Department', $asset->departmentName(), 'department_id'),
+        $row('Department', $asset->departmentName(), 'department_id', 'department'),
         $row('Loaner', $asset->is_loaner ? 'Yes, kept ready to lend' : null),
     ]);
     $purchase = array_filter([
         $row('Purchased', $asset->purchased_at?->toFormattedDateString(), 'purchased_at'),
         $row('Price', $asset->purchase_price ? '$'.number_format((float) $asset->purchase_price, 2) : null, 'purchase_price'),
         $row('Vendor', $asset->vendor ? new \Illuminate\Support\HtmlString('<a class="underline" href="'.e(route('vendors.show', $asset->vendor)).'">'.e($asset->vendor->name).'</a>') : null, 'vendor_id'),
-        $row('Order number', $asset->order_number, 'order_number'),
+        $row('Order number', $asset->order_number, 'order_number', 'order_number'),
         $row('Warranty expires', $asset->warranty_expires_at?->toFormattedDateString(), 'warranty_expires_at'),
         $row('End of life', app(\App\Assets\Lifecycle::class)->endOfLife($asset)?->toFormattedDateString()),
     ]);
     // A management address links out, http or https only, so a stored value cannot become a script link.
     $link = fn ($value) => is_string($value) && preg_match('#^https?://#i', $value)
         ? new \Illuminate\Support\HtmlString('<a class="underline" href="'.e($value).'" target="_blank" rel="noopener noreferrer">'.e($value).'</a>') : $value;
-    $specs = array_filter(array_map(fn ($key, $label) => $row($label, in_array($key, \App\Assets\TypeSpecs::URLS, true) ? $link($asset->specs[$key] ?? null) : \App\Assets\TypeSpecs::display($key, $asset->specs[$key] ?? null)), array_keys($fields), $fields));
+    $specs = array_filter(array_map(fn ($key, $label) => $row($label, in_array($key, \App\Assets\TypeSpecs::URLS, true) ? $link($asset->specs[$key] ?? null) : \App\Assets\TypeSpecs::display($key, $asset->specs[$key] ?? null), null, $key === 'mac_address' ? 'mac_address' : null), array_keys($fields), $fields));
     $custom = \App\Models\AssetField::for('equipment')->orderBy('sort')->orderBy('label')->get()
-        ->map(fn ($field) => $row($field->label.($field->archived_at ? ' (archived)' : ''), $field->display($asset->custom[$field->key] ?? null)))
+        ->map(fn ($field) => $row($field->label.($field->archived_at ? ' (archived)' : ''), $field->display($asset->custom[$field->key] ?? null), null, 'custom.'.$field->key))
         ->filter()->values()->all();
 @endphp
 
@@ -75,6 +77,9 @@
                     @endif
                 @endif
             </p>
+            @if ($headerOrigins = array_filter(['Status' => $origins['status'] ?? null, 'Holder' => $holding?->holderName() ? ($origins['assigned_to'] ?? null) : null]))
+                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ collect($headerOrigins)->map(fn ($origin, $label) => $label.' '.lcfirst($origin))->join(' · ') }}</p>
+            @endif
         </div>
         <div class="flex flex-wrap items-center gap-2">
             {{ $this->assignAction }}
@@ -152,6 +157,9 @@
                                     <div class="min-w-0">
                                         <dt class="text-xs text-gray-500 dark:text-gray-400">{{ $item['label'] }}</dt>
                                         <dd class="mt-0.5 break-words text-[0.9375rem] font-medium text-gray-900 dark:text-gray-50">{{ $item['value'] }}</dd>
+                                        @if ($item['origin'])
+                                            <dd class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{{ $item['origin'] }}</dd>
+                                        @endif
                                     </div>
                                 @endforeach
                             </dl>
@@ -160,6 +168,9 @@
                 </div>
                 @if ($asset->notes && $tenant->showsAssetField('notes'))
                     <p class="mt-4 whitespace-pre-line border-t border-gray-100 pt-4 text-sm dark:border-gray-800">{{ $asset->notes }}</p>
+                    @if ($origins['notes'] ?? null)
+                        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ $origins['notes'] }}</p>
+                    @endif
                 @endif
             </section>
 

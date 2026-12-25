@@ -84,16 +84,20 @@ final class Subnets
     }
 
     /**
-     * Sets its own locations: none while it is on a VLAN, else the ones the write names. Logs where it moved to.
+     * Sets its own locations: none while it is on a VLAN, else the ones the write names, and marks it updated when they
+     * change. Logs where it moved to.
      *
      * @param  list<int>|null  $locationIds  null keeps the ones it has
      */
     private function place(Subnet $subnet, ?array $locationIds, string $from): void
     {
-        if ($subnet->vlan_id !== null) {
-            $subnet->locations()->sync([]);
-        } elseif ($locationIds !== null) {
-            $subnet->locations()->sync($locationIds);
+        $changes = match (true) {
+            $subnet->vlan_id !== null => $subnet->locations()->sync([]),
+            $locationIds !== null => $subnet->locations()->sync($locationIds),
+            default => [],
+        };
+        if (array_merge(...array_values($changes)) !== []) {
+            $subnet->touchQuietly();
         }
         $subnet->unsetRelation('locations')->unsetRelation('vlan');
         self::logLocations($subnet, $from, Placement::names($subnet->effectiveLocations()));

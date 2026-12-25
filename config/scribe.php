@@ -126,6 +126,7 @@ return [
             'Software and renewals' => ['Renewals', 'Services', 'Software'],
             'People and access' => ['Employees', 'Checklists'],
             'Tasks',
+            'Imports' => ['Incoming updates'],
             'Reference lists',
             'Batch',
         ],

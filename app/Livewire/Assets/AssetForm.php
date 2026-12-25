@@ -32,6 +32,7 @@ use App\Models\PhoneHandOff;
 use App\Models\Rack;
 use App\Models\Room;
 use App\Models\Status;
+use App\Models\Tenant;
 use App\Models\Vendor;
 use App\Models\WarrantyContract;
 use App\Network\RackPlacement;
@@ -61,6 +62,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Js;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
@@ -98,6 +100,9 @@ class AssetForm extends Component implements HasActions, HasSchemas
 
     /** Catalog entries dismissed with "Not this one", so they are not offered again on this form. @var list<string> */
     public array $catalogDismissed = [];
+
+    /** The field a new form opens in, decided once it is filled; the attribute only counts on the first render. */
+    private ?string $autofocus = null;
 
     /** From the rack walkthrough: the rack, U and face the new equipment goes in once saved. @var array{rack: string, u: int, face: string}|null */
     #[Locked]
@@ -140,6 +145,8 @@ class AssetForm extends Component implements HasActions, HasSchemas
             $this->form->fill([...$this->data, 'asset_type_id' => AssetType::whereNull('tenant_id')->where('key', 'server')->value('id'),
                 'location_id' => $rack->location_id, 'room_id' => $rack->room_id, 'rack_units' => 1]);
         }
+
+        $this->autofocus = $this->asset === null ? $this->focusField() : null;
     }
 
     public function form(Schema $schema): Schema
@@ -166,12 +173,12 @@ class AssetForm extends Component implements HasActions, HasSchemas
                         })
                         ->createOptionForm($canManageCatalog ? [TextInput::make('name')->required()->maxLength(80)->rule(self::unique(AssetType::class, 'There is already one with that name.'))] : null)
                         ->createOptionUsing(fn (array $data) => app(TypesAndMakes::class)->create(auth()->user(), AssetType::class, $data['name'])->public_id),
-                    Select::make('manufacturer_id')->visible($shown('manufacturer_id'))->label('Make')->searchable()->required($required('manufacturer_id'))->live()
+                    Select::make('manufacturer_id')->autofocus(fn () => $this->autofocus === 'manufacturer_id')->visible($shown('manufacturer_id'))->label('Make')->searchable()->required($required('manufacturer_id'))->live()
                         ->afterStateUpdated(fn (Set $set) => $set('identifiers', []))
                         ->options(fn () => Manufacturer::offered($this->asset?->manufacturer_id)->orderBy('name')->pluck('name', 'public_id'))->publicIds(Manufacturer::class)
                         ->createOptionForm($canManageCatalog ? [TextInput::make('name')->required()->maxLength(80)->rule(self::unique(Manufacturer::class, 'There is already one with that name.'))] : null)
                         ->createOptionUsing(fn (array $data) => app(TypesAndMakes::class)->create(auth()->user(), Manufacturer::class, $data['name'])->public_id),
-                    TextInput::make('model')->visible($shown('model'))->maxLength(255)->required($required('model'))->live(debounce: 400)
+                    TextInput::make('model')->autofocus(fn () => $this->autofocus === 'model')->visible($shown('model'))->maxLength(255)->required($required('model'))->live(debounce: 400)
                         // Suggests catalog models for the make and type picked; anything may still be typed.
                         ->datalist(fn (Get $get) => $this->catalogEntry ? [] : $this->catalogMatches($get('manufacturer_id'), $get('model'), $get('asset_type_id'), 10)->pluck('model')->unique()->values()->all())
                         ->afterStateUpdated(fn (Get $get, ?string $state) => $this->modelTyped($get('manufacturer_id'), $state, $get('asset_type_id'))),
@@ -183,7 +190,7 @@ class AssetForm extends Component implements HasActions, HasSchemas
                         ->label(fn (Get $get) => MakeIdentifiers::serialLabel($this->makeKey($get('manufacturer_id'))))
                         ->live(onBlur: true)
                         ->helperText(fn (Get $get) => collect(MakeIdentifiers::derived($this->makeKey($get('manufacturer_id')), $get('serial_number')))
-                            ->map(fn ($value, $label) => "{$label} {$value}")->join(', ') ?: null)->maxLength(255)->required($required('serial_number'))->autofocus($this->asset === null)
+                            ->map(fn ($value, $label) => "{$label} {$value}")->join(', ') ?: null)->maxLength(255)->required($required('serial_number'))->autofocus(fn () => $this->autofocus === 'serial_number')
                         ->suffixAction(self::scanAction('scanSerial', 'serial_number', 'Scan the serial number'))
                         ->suffixAction($this->phoneScanAction('phoneSerial', 'serial_number')),
                     // The maker's own identifiers, shown for the make picked.
@@ -193,7 +200,7 @@ class AssetForm extends Component implements HasActions, HasSchemas
                         ->schema(fn (Get $get) => collect($this->identifierFields($get('manufacturer_id')))
                             ->map(fn (string $label, string $key) => TextInput::make("identifiers.{$key}")->label($label)->maxLength(60))
                             ->values()->all()),
-                    TextInput::make('asset_tag')->visible($shown('asset_tag'))->label('Asset tag')->maxLength(100)
+                    TextInput::make('asset_tag')->autofocus(fn () => $this->autofocus === 'asset_tag')->visible($shown('asset_tag'))->label('Asset tag')->maxLength(100)
                         ->suffixAction(self::scanAction('scanTag', 'asset_tag', 'Scan the asset tag'))
                         ->suffixAction($this->phoneScanAction('phoneTag', 'asset_tag'))
                         // With a series picked, a blank tag means take the next one.
@@ -208,17 +215,17 @@ class AssetForm extends Component implements HasActions, HasSchemas
                             ->mapWithKeys(fn (AssetTagSeries $series) => [$series->public_id => "{$series->name} (next {$series->preview()})"]))
                         ->publicIds(AssetTagSeries::class)
                         ->dehydrated(false),
-                    TextInput::make('name')->label('Name or hostname')->visible($shown('name'))->maxLength(255)->required($required('name')),
+                    TextInput::make('name')->autofocus(fn () => $this->autofocus === 'name')->label('Name or hostname')->visible($shown('name'))->maxLength(255)->required($required('name')),
                     // Statuses a person sets by hand: the available one and the plain
                     // labels. Assigned and disposed come from their own actions.
-                    Select::make('status_id')->label('Status')->required()->selectablePlaceholder(false)
+                    Select::make('status_id')->autofocus(fn () => $this->autofocus === 'status_id')->label('Status')->required()->selectablePlaceholder(false)
                         ->options(fn () => self::activeOrCurrent(Status::where(fn ($q) => $q->whereNull('role')->orWhere('role', 'available'))
                             ->orderBy('sort')->orderBy('name'), $this->asset?->status_id))
                         ->publicIds(Status::class)
                         ->visible(fn () => $shown('status') && ($this->asset === null || ! in_array($this->asset->status, [AssetStatus::Assigned, AssetStatus::Disposed], true))),
-                    Select::make('condition')->visible($shown('condition'))->required($required('condition'))
+                    Select::make('condition')->autofocus(fn () => $this->autofocus === 'condition')->visible($shown('condition'))->required($required('condition'))
                         ->options(collect(AssetCondition::cases())->mapWithKeys(fn (AssetCondition $c) => [$c->value => $c->label()])),
-                    Select::make('location_id')->visible($shown('location_id'))->label('Location')->searchable()->required($required('location_id'))
+                    Select::make('location_id')->autofocus(fn () => $this->autofocus === 'location_id')->visible($shown('location_id'))->label('Location')->searchable()->required($required('location_id'))
                         ->options(fn () => self::activeOrCurrent(Location::withoutGlobalScope(OrganizationScope::class)->where('organization_id', $organizationId)
                             ->orderBy('name'), $this->asset?->location_id))
                         ->publicIds(Location::class)->live()
@@ -230,7 +237,7 @@ class AssetForm extends Component implements HasActions, HasSchemas
                         ->helperText('For a switch, server or other rack mount equipment.'),
                     Select::make('rack_depth')->label('Depth')->options(['full' => 'Full depth', 'half' => 'Half depth'])->placeholder('Not recorded')
                         ->visible(fn (Get $get) => in_array($this->typeKey($get('asset_type_id')), SaveAsset::RACK_MOUNT, true)),
-                    Select::make('room_id')->visible($shown('room'))->label('Room')->searchable()->required($required('room'))
+                    Select::make('room_id')->autofocus(fn () => $this->autofocus === 'room_id')->visible($shown('room'))->label('Room')->searchable()->required($required('room'))
                         ->options(fn (Get $get) => ($location = PublicIds::key(Location::class, $get('location_id')))
                             ? Room::withoutGlobalScope(OrganizationScope::class)->where('location_id', $location)->orderBy('name')->pluck('name', 'public_id')
                             : [])
@@ -246,7 +253,7 @@ class AssetForm extends Component implements HasActions, HasSchemas
 
                             return app(Rooms::class)->addForEquipment(auth()->user(), $location, (string) $data['name'], $data['floor'] ?? null)->public_id;
                         }),
-                    Select::make('department_id')->visible($shown('department_id'))->label('Department')->searchable()->required($required('department_id'))
+                    Select::make('department_id')->autofocus(fn () => $this->autofocus === 'department_id')->visible($shown('department_id'))->label('Department')->searchable()->required($required('department_id'))
                         ->options(fn () => self::activeOrCurrent(Department::withoutGlobalScope(OrganizationScope::class)->where('organization_id', $organizationId)
                             ->orderBy('name'), $this->asset?->department_id))
                         ->publicIds(Department::class)
@@ -255,7 +262,7 @@ class AssetForm extends Component implements HasActions, HasSchemas
                         ->helperText('For shared equipment such as a copier. Assigned equipment shows its holder\'s department.'),
                     Toggle::make('is_loaner')->label('Loaner')->inline(false)
                         ->helperText('Kept ready to lend out for a few days.'),
-                    DatePicker::make('purchased_at')->live(onBlur: true)->disabled(fn (Get $get) => filled($get('warranty_contract_id')))->visible($shown('purchased_at'))->label('Purchased')->required($required('purchased_at')),
+                    DatePicker::make('purchased_at')->autofocus(fn () => $this->autofocus === 'purchased_at')->live(onBlur: true)->disabled(fn (Get $get) => filled($get('warranty_contract_id')))->visible($shown('purchased_at'))->label('Purchased')->required($required('purchased_at')),
                     DatePicker::make('end_of_life_on')->label('End of life')->live(onBlur: true)
                         ->helperText(function (Get $get) {
                             $computed = app(Lifecycle::class)->computed(PublicIds::key(AssetType::class, $get('asset_type_id')), $get('purchased_at'));
@@ -266,12 +273,12 @@ class AssetForm extends Component implements HasActions, HasSchemas
                                 default => 'Set a date, or a purchase date for a type with a lifetime in Settings, Lifecycle.',
                             };
                         }),
-                    TextInput::make('purchase_price')->visible($shown('purchase_price'))->label('Price')->numeric()->minValue(0)->prefix('$')->required($required('purchase_price')),
-                    Select::make('vendor_id')->visible($shown('vendor_id'))->label('Vendor')->searchable()->required($required('vendor_id'))
+                    TextInput::make('purchase_price')->autofocus(fn () => $this->autofocus === 'purchase_price')->visible($shown('purchase_price'))->label('Price')->numeric()->minValue(0)->prefix('$')->required($required('purchase_price')),
+                    Select::make('vendor_id')->autofocus(fn () => $this->autofocus === 'vendor_id')->visible($shown('vendor_id'))->label('Vendor')->searchable()->required($required('vendor_id'))
                         ->options(fn () => self::activeOrCurrent(Vendor::orderBy('name'), $this->asset?->vendor_id))->publicIds(Vendor::class)
                         ->createOptionForm($canManageCatalog ? [TextInput::make('name')->required()->maxLength(120)->rule(self::unique(Vendor::class, 'There is already a vendor with that name.'))] : null)
                         ->createOptionUsing(fn (array $data) => app(Vendors::class)->save(auth()->user(), null, ['name' => $data['name']])->public_id),
-                    Select::make('warranty_contract_id')->visible($shown('warranty_contract_id'))->label('Warranty contract')->searchable()->live()
+                    Select::make('warranty_contract_id')->autofocus(fn () => $this->autofocus === 'warranty_contract_id')->visible($shown('warranty_contract_id'))->label('Warranty contract')->searchable()->live()
                         ->required($required('warranty_contract_id'))
                         ->options(fn () => WarrantyContract::withoutGlobalScope(OrganizationScope::class)->where('organization_id', $organizationId)
                             ->orderByDesc('purchased_at')->get()->mapWithKeys(fn (WarrantyContract $c) => [$c->public_id => $c->name.($c->ends_at ? ', ends '.$c->ends_at->toFormattedDateString() : '')]))
@@ -288,8 +295,8 @@ class AssetForm extends Component implements HasActions, HasSchemas
                             }
                         })
                         ->helperText(fn (Get $get) => $get('warranty_contract_id') ? 'Purchase date, order number and warranty end come from the contract.' : null),
-                    TextInput::make('order_number')->disabled(fn (Get $get) => filled($get('warranty_contract_id')))->visible($shown('order_number'))->label('Order number')->maxLength(255)->required($required('order_number')),
-                    DatePicker::make('warranty_expires_at')->disabled(fn (Get $get) => filled($get('warranty_contract_id')))->visible($shown('warranty_expires_at'))->label('Warranty expires')->required($required('warranty_expires_at')),
+                    TextInput::make('order_number')->autofocus(fn () => $this->autofocus === 'order_number')->disabled(fn (Get $get) => filled($get('warranty_contract_id')))->visible($shown('order_number'))->label('Order number')->maxLength(255)->required($required('order_number')),
+                    DatePicker::make('warranty_expires_at')->autofocus(fn () => $this->autofocus === 'warranty_expires_at')->disabled(fn (Get $get) => filled($get('warranty_contract_id')))->visible($shown('warranty_expires_at'))->label('Warranty expires')->required($required('warranty_expires_at')),
                 ]),
 
                 Section::make('Details')->compact()->columns(4)
@@ -315,7 +322,7 @@ class AssetForm extends Component implements HasActions, HasSchemas
                     ->schema(fn (Get $get) => $this->customFields($get('asset_type_id'))
                         ->map(fn (AssetField $field) => CustomValues::component($field))->all()),
 
-                Textarea::make('notes')->visible($shown('notes'))->rows(2),
+                Textarea::make('notes')->autofocus(fn () => $this->autofocus === 'notes')->visible($shown('notes'))->rows(2),
             ]);
     }
 
@@ -369,6 +376,9 @@ class AssetForm extends Component implements HasActions, HasSchemas
         'asset_type_id', 'manufacturer_id', 'model', 'serial_number', 'asset_tag', 'name', 'status_id', 'condition', 'location_id', 'room_id', 'cluster_id', 'rack_units', 'rack_depth', 'department_id',
         'is_loaner', 'purchased_at', 'end_of_life_on', 'purchase_price', 'vendor_id', 'warranty_contract_id', 'order_number', 'warranty_expires_at', 'notes',
     ];
+
+    /** Form fields named apart from the setting that shows them. */
+    private const FORM_FIELDS = ['status' => 'status_id', 'room' => 'room_id'];
 
     /** Fields that repeat across a batch of the same equipment. */
     private const KEPT_FOR_NEXT = [
@@ -474,7 +484,7 @@ class AssetForm extends Component implements HasActions, HasSchemas
 
     /**
      * Save, then start the next one with the batch fields kept and the cursor
-     * back in Serial, ready for the scanner.
+     * back in the company's default field, ready for the scanner.
      */
     public function saveAndAddAnother(): void
     {
@@ -491,7 +501,29 @@ class AssetForm extends Component implements HasActions, HasSchemas
             ->body("{$this->addedInARow} added. Ready for the next one.")
             ->success()->send();
 
-        $this->js("document.getElementById('data.serial_number')?.focus()");
+        if ($field = $this->form->getFlatFields()[$this->focusField()] ?? null) {
+            $this->js('document.getElementById('.Js::from($field->getId()).')?.focus()');
+        }
+    }
+
+    /**
+     * The form field that gets the cursor: the company's default field, or while that one is switched off, Serial
+     * number, else the first field that shows and can be typed in. Null when there is none.
+     */
+    private function focusField(): ?string
+    {
+        $fields = $this->form->getFlatFields();
+        $setting = app(Tenancy::class)->tenant()->defaultAssetField();
+        $candidates = array_map(fn (string $f) => self::FORM_FIELDS[$f] ?? $f,
+            [...($setting === null ? [] : [$setting]), 'serial_number', ...array_keys(Tenant::CONFIGURABLE_ASSET_FIELDS)]);
+
+        foreach ($candidates as $name) {
+            if (isset($fields[$name]) && ! $fields[$name]->isDisabled()) {
+                return $name;
+            }
+        }
+
+        return null;
     }
 
     private function store(): Asset

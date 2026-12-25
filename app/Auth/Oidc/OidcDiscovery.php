@@ -4,11 +4,13 @@ namespace App\Auth\Oidc;
 
 use App\Files\HostResolver;
 use App\Files\RemoteImage;
+use App\Support\OutboundFailure;
 use App\Tenancy\SingleTenantResolver;
 use App\Tenancy\TenantResolver;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
 use Throwable;
@@ -50,28 +52,36 @@ class OidcDiscovery
         }
 
         $response = $this->get(rtrim($issuer, '/').'/.well-known/openid-configuration');
-        if ($response->redirect()) {
-            throw self::notAnIssuer('its discovery address redirects to another address');
-        }
-        if (! $response->successful()) {
-            throw self::notAnIssuer('its discovery address answered '.$response->status());
-        }
-        $document = json_decode($response->body(), true);
-        if (! is_array($document)) {
-            throw self::notAnIssuer('its discovery address answered with something that is not JSON');
-        }
-        if (! is_string($document['issuer'] ?? null) || $document['issuer'] === '') {
-            throw self::notAnIssuer('its discovery document names no issuer');
-        }
-        if ($document['issuer'] !== $issuer) {
-            $named = mb_substr(preg_replace('/[^\P{C}]/u', '', $document['issuer']) ?? '', 0, 255);
+        try {
+            if ($response->redirect()) {
+                throw self::notAnIssuer('its discovery address redirects to another address');
+            }
+            if (! $response->successful()) {
+                throw self::notAnIssuer('its discovery address answered '.$response->status());
+            }
+            $document = json_decode($response->body(), true);
+            if (! is_array($document)) {
+                throw self::notAnIssuer('its discovery address answered with something that is not JSON');
+            }
+            if (! is_string($document['issuer'] ?? null) || $document['issuer'] === '') {
+                throw self::notAnIssuer('its discovery document names no issuer');
+            }
+            if ($document['issuer'] !== $issuer) {
+                $named = mb_substr(preg_replace('/[^\P{C}]/u', '', $document['issuer']) ?? '', 0, 255);
 
-            throw new OidcUnavailable("The address entered is not an OIDC issuer as written: its discovery document names the issuer {$named}. Enter that as the issuer URL.");
-        }
+                throw new OidcUnavailable("The address entered is not an OIDC issuer as written: its discovery document names the issuer {$named}. Enter that as the issuer URL.");
+            }
 
-        $missing = array_values(array_filter(self::ENDPOINTS, fn (string $key) => ! self::isEndpoint($document[$key] ?? null)));
-        if ($missing !== []) {
-            throw new OidcUnavailable('The discovery document is missing '.implode(', ', $missing).'.');
+            $missing = array_values(array_filter(self::ENDPOINTS, fn (string $key) => ! self::isEndpoint($document[$key] ?? null)));
+            if ($missing !== []) {
+                throw new OidcUnavailable('The discovery document is missing '.implode(', ', $missing).'.');
+            }
+        } catch (OidcUnavailable $e) {
+            if ($response->successful()) {
+                OutboundFailure::log('OIDC discovery refused', $response, ['host' => (string) $parts['host'], 'reason' => $e->getMessage()]);
+            }
+
+            throw $e;
         }
 
         return $document;
@@ -91,15 +101,16 @@ class OidcDiscovery
     public function postForm(string $url, array $form, string $username, string $password): Response
     {
         return $this->send($url, fn (PendingRequest $request) => $request->acceptJson()->asForm()
-            ->withBasicAuth(rawurlencode($username), rawurlencode($password))->post($url, $form));
+            ->withBasicAuth(rawurlencode($username), rawurlencode($password))->post($url, $form), [$password]);
     }
 
     /**
      * @param  callable(PendingRequest): Response  $call
+     * @param  list<string>  $secrets  credentials the request carries, kept out of the log
      *
      * @throws OidcUnavailable
      */
-    private function send(string $url, callable $call): Response
+    private function send(string $url, callable $call, array $secrets = []): Response
     {
         $parts = parse_url($url);
         if ($parts === false || ! isset($parts['host']) || strtolower($parts['scheme'] ?? '') !== 'https') {
@@ -138,12 +149,20 @@ class OidcDiscovery
                 'on_headers' => fn (ResponseInterface $headers) => (int) $headers->getHeaderLine('Content-Length') > self::MAX_BYTES ? $cap() : null,
                 'progress' => fn ($total, $downloaded) => $downloaded > self::MAX_BYTES ? $cap() : null,
             ])->connectTimeout(3)->timeout(5)->withUserAgent('TekStacks OIDC'));
-        } catch (Throwable) {
-            throw $tooLarge ? self::tooLarge() : self::unreachable($host);
+        } catch (Throwable $e) {
+            if ($tooLarge) {
+                throw self::tooLarge($host, $parts);
+            }
+            OutboundFailure::log('OIDC request failed', $e, ['host' => $host, 'path' => (string) ($parts['path'] ?? '/')], $secrets);
+
+            throw self::unreachable($host);
         }
 
         if (strlen($response->body()) > self::MAX_BYTES) {
-            throw self::tooLarge();
+            throw self::tooLarge($host, $parts);
+        }
+        if (! $response->successful()) {
+            OutboundFailure::log('OIDC request failed', $response, ['host' => $host, 'path' => (string) ($parts['path'] ?? '/')], $secrets);
         }
 
         return $response;
@@ -165,8 +184,15 @@ class OidcDiscovery
         return new OidcUnavailable("The address entered is not an OIDC issuer: {$reason}.");
     }
 
-    private static function tooLarge(): OidcUnavailable
+    /**
+     * Logs the oversized reply and returns the refusal to throw.
+     *
+     * @param  array<string, mixed>  $parts  the request address, as parse_url gives it
+     */
+    private static function tooLarge(string $host, array $parts): OidcUnavailable
     {
+        Log::warning('OIDC request failed', ['host' => $host, 'path' => (string) ($parts['path'] ?? '/'), 'error' => 'The reply is larger than '.(self::MAX_BYTES / 1024).' KB.']);
+
         return new OidcUnavailable('The discovery document is too large (over '.(self::MAX_BYTES / 1024).' KB).');
     }
 }

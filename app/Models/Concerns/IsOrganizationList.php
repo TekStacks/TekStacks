@@ -9,7 +9,8 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * A flat list kept per organization (locations, departments). Entries are
- * archived, never deleted, so whatever points at them keeps its name.
+ * archived, so whatever points at them keeps its name; only one nothing
+ * points at is ever deleted.
  *
  * @mixin Model
  */

@@ -73,6 +73,9 @@ use App\Livewire\Employees\EmployeeShow;
 use App\Livewire\Files\FileEditor;
 use App\Livewire\Files\FileIndex;
 use App\Livewire\Files\FileShow;
+use App\Livewire\Imports\IncomingUpdates;
+use App\Livewire\Imports\ReviewChanges;
+use App\Livewire\Imports\ReviewImport;
 use App\Livewire\Inbox\InboxPage;
 use App\Livewire\Licenses\SoftwareIndex;
 use App\Livewire\Licenses\SoftwareShow;
@@ -95,6 +98,10 @@ use App\Livewire\Network\VirtualMachineShow;
 use App\Livewire\Network\VlanIndex;
 use App\Livewire\Notifications\NotificationIndex;
 use App\Livewire\Renewals\RenewalsCalendar;
+use App\Livewire\Resources\DnsReport;
+use App\Livewire\Resources\IpLookup;
+use App\Livewire\Resources\MailCheck;
+use App\Livewire\Resources\Whois;
 use App\Livewire\Roles;
 use App\Livewire\Security\CompanySecurity;
 use App\Livewire\Services\ServiceIndex;
@@ -102,9 +109,11 @@ use App\Livewire\Services\ServiceShow;
 use App\Livewire\Settings\ApiTokens;
 use App\Livewire\Settings\BackupSettings;
 use App\Livewire\Settings\DataExportPage;
+use App\Livewire\Settings\IpLocationSettings;
 use App\Livewire\Settings\MailSettings;
 use App\Livewire\Settings\Packages as SettingsPackages;
 use App\Livewire\Settings\SignInSettings;
+use App\Livewire\Settings\SourceSettings;
 use App\Livewire\Settings\StorageSettings;
 use App\Livewire\Settings\TenantSettings;
 use App\Livewire\Settings\UpdateSettings;
@@ -210,6 +219,10 @@ Route::middleware(ResolveTenant::class)->group(function () {
         Route::view('/', 'tenant.home')->name('tenant.home');
         Route::get('/notifications', NotificationIndex::class)->name('notifications.index');
         Route::get('/inbox', InboxPage::class)->name('inbox');
+        Route::get('/resources/dns', DnsReport::class)->name('resources.dns');
+        Route::get('/resources/whois', Whois::class)->name('resources.whois');
+        Route::get('/resources/mail-check', MailCheck::class)->name('resources.mail-check');
+        Route::get('/resources/ip-lookup', IpLookup::class)->name('resources.ip-lookup');
         Route::view('/tasks', 'tasks.index')->middleware('can:tasks.manage')->name('tasks.index');
         Route::get('/maps/{path}', MapProxyController::class)->where('path', 'v2/.+')->middleware('throttle:map-tiles')
             ->withoutMiddleware([TrackingMiddleware::GROUP, ValidateCsrfToken::class])->name('maps.proxy');
@@ -226,9 +239,11 @@ Route::middleware(ResolveTenant::class)->group(function () {
         Route::get('/settings/storage', StorageSettings::class)->middleware(['can:settings.manage', 'feature:own_storage'])->name('storage.settings');
         Route::get('/settings/vault', VaultSettings::class)->middleware('can:settings.manage')->name('settings.vault');
         Route::get('/settings/api-tokens', ApiTokens::class)->middleware('can:settings.manage')->name('settings.api-tokens');
+        Route::get('/settings/sources', SourceSettings::class)->middleware('can:sources.manage')->name('settings.sources');
         Route::get('/settings/packages', SettingsPackages::class)->middleware('can:settings.manage')->name('settings.packages');
         Route::get('/settings/sign-in', SignInSettings::class)->middleware('can:settings.manage')->name('settings.sign-in');
         Route::get('/settings/mail', MailSettings::class)->middleware('can:settings.manage')->name('settings.mail');
+        Route::get('/settings/ip-location', IpLocationSettings::class)->middleware('can:settings.manage')->name('settings.ip-location');
         Route::get('/settings/backups', BackupSettings::class)->middleware('can:settings.manage')->name('settings.backups');
         Route::get('/settings/updates', UpdateSettings::class)->middleware('can:settings.manage')->name('settings.updates');
         Route::get('/settings/data-export/{export}', DataExportDownloadController::class)->middleware('can:settings.manage')->name('settings.data-export.download');
@@ -315,6 +330,9 @@ Route::middleware(ResolveTenant::class)->group(function () {
         Route::get('/locations/{location}', LocationShow::class)->middleware('can:view,location')->name('locations.show');
         Route::get('/employees/{employee}', EmployeeShow::class)->middleware('can:view,employee')->name('employees.show');
 
+        Route::get('/incoming-updates', IncomingUpdates::class)->middleware('can:incoming.review')->name('incoming.index');
+        Route::get('/incoming-updates/imports/{batch}', ReviewImport::class)->middleware('can:imports.run')->name('incoming.imports.show');
+        Route::get('/incoming-updates/imports/{batch}/changes', ReviewChanges::class)->middleware('can:imports.run')->name('incoming.imports.changes');
         Route::get('/activity', ActivityIndex::class)->middleware('can:audit.view')->name('activity.index');
         Route::get('/configure/{list}', OrganizationListIndex::class)->whereIn('list', ['locations', 'departments', 'accessories'])
             ->middleware('can:catalog.manage')->name('configure.list');

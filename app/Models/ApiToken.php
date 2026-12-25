@@ -32,9 +32,9 @@ class ApiToken extends Model implements Actor, ApiPrincipal
     public const PREFIX = 'tks_';
 
     /**
-     * What a token may be given: the stacks' permissions, the lists Configure manages (catalog.manage, tags.manage)
-     * and links.manage. Never an Admin only permission, another Configure one (checklist templates, clients),
-     * changes.approve, assets.delete, the device library's or the Vault's.
+     * What a token may be given: the stacks' permissions, the lists Configure manages (catalog.manage, tags.manage),
+     * links.manage and incoming.review. Never an Admin only permission, another Configure one (checklist templates,
+     * clients), changes.approve, assets.delete, imports.run, sources.manage, the device library's or the Vault's.
      */
     public const PERMISSIONS = [
         'assets.view', 'assets.create', 'assets.update', 'assets.assign', 'assets.dispose',
@@ -49,6 +49,7 @@ class ApiToken extends Model implements Actor, ApiPrincipal
         'tasks.manage',
         'catalog.manage', 'tags.manage',
         'links.manage',
+        'incoming.review',
     ];
 
     /** Expiry choices in days; null is never. */

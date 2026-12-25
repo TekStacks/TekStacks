@@ -32,6 +32,12 @@ use Illuminate\Validation\ValidationException;
  */
 class Custody
 {
+    /** Removes every holding of an asset that is itself being removed, each with its audit entry. */
+    public function forget(Asset $asset): void
+    {
+        AssetCustody::withoutGlobalScope(OrganizationScope::class)->where('asset_id', $asset->getKey())->get()->each->delete();
+    }
+
     /** The first holding, opened when an asset is created. */
     public function open(Asset $asset, ?Actor $by = null, ?string $note = null): AssetCustody
     {

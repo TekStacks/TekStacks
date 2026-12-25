@@ -11,7 +11,6 @@ use App\Models\DeviceModel;
 use App\Tenancy\Tenancy;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
-use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
@@ -25,11 +24,11 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
-use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
 /**
- * The company's own device models, the ones its asset form picks from: listed, added, edited and imported from
- * a CSV. Needs assets.create, as adding equipment does. Writes go through OwnDeviceModels.
+ * The company's own device models, the ones its asset form picks from: listed, added and edited. Needs assets.create,
+ * as adding equipment does. Writes go through OwnDeviceModels. Importing them happens on Incoming updates, which this
+ * page links to for anyone with imports.run, inside one client.
  */
 #[Layout('layouts::tenant')]
 #[Title('Device models')]
@@ -47,6 +46,7 @@ class DeviceModelIndex extends Component implements HasActions, HasSchemas, HasT
         return $table
             ->query(OwnDeviceModels::of($tenant))
             ->defaultSort('make')
+            ->description(fn () => app(Tenancy::class)->viewingAllOrganizations() && auth()->user()->can('imports.run') ? 'Pick a client in the switcher to import device models.' : null)
             ->searchPlaceholder('Search makes and models')
             ->columns([
                 TextColumn::make('make')->searchable()->sortable(),
@@ -62,23 +62,8 @@ class DeviceModelIndex extends Component implements HasActions, HasSchemas, HasT
             ])
             ->headerActions([
                 Action::make('import')->label('Import CSV')->color('gray')
-                    ->modalDescription('A header row with make, model and type columns, plus any of part_number, rack_height, typical_draw_w, max_draw_w, poe_budget_w and datasheet_url. A row naming one of your device models updates it.')
-                    ->schema([
-                        FileUpload::make('file')->label('CSV file')->required()->storeFiles(false)
-                            ->acceptedFileTypes(['text/csv', 'text/plain', 'application/vnd.ms-excel'])->maxSize(2048),
-                    ])
-                    ->action(function (array $data) use ($own) {
-                        /** @var TemporaryUploadedFile $file */
-                        $file = $data['file'];
-                        $result = $own->import(auth()->user(), $file->getRealPath());
-
-                        Notification::make()
-                            ->title("Added {$result['added']}, updated {$result['updated']}")
-                            ->body($result['skipped'] ? 'Skipped: '.implode(' ', $result['skipped']) : null)
-                            ->{$result['skipped'] ? 'warning' : 'success'}()
-                            ->persistent((bool) $result['skipped'])
-                            ->send();
-                    }),
+                    ->visible(fn () => auth()->user()->can('imports.run') && ! app(Tenancy::class)->viewingAllOrganizations())
+                    ->url(fn () => route('incoming.index', ['records' => 'device_models'])),
                 Action::make('addMake')->label('Add a make')->color('gray')->modalWidth('md')
                     ->visible(fn () => app(Library::class)->ownMakes())
                     ->modalDescription('A maker the Make list does not have yet, as the maker writes its name. Only your company sees it.')

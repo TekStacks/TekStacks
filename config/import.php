@@ -29,8 +29,29 @@ return [
 
     // Data rows a spreadsheet import reads from one file; a file with more is refused whole.
     'spreadsheet_rows' => [
-        'people' => (int) env('IMPORT_MAX_PEOPLE_ROWS', 10_000),
+        'employees' => (int) env('IMPORT_MAX_EMPLOYEE_ROWS', 10_000),
         'device_models' => (int) env('IMPORT_MAX_DEVICE_MODEL_ROWS', 10_000),
+        'locations' => (int) env('IMPORT_MAX_LOCATION_ROWS', 10_000),
+        'assets' => (int) env('IMPORT_MAX_EQUIPMENT_ROWS', 10_000),
+        'software' => (int) env('IMPORT_MAX_SOFTWARE_ROWS', 10_000),
+        'services' => (int) env('IMPORT_MAX_SERVICE_ROWS', 10_000),
+        'clusters' => (int) env('IMPORT_MAX_CLUSTER_ROWS', 10_000),
+        'links' => (int) env('IMPORT_MAX_LINK_ROWS', 10_000),
+        'accessories' => (int) env('IMPORT_MAX_ACCESSORY_ROWS', 10_000),
+        'vlans' => (int) env('IMPORT_MAX_VLAN_ROWS', 10_000),
+        'subnets' => (int) env('IMPORT_MAX_SUBNET_ROWS', 10_000),
+        'ip_addresses' => (int) env('IMPORT_MAX_IP_ADDRESS_ROWS', 10_000),
+        'racks' => (int) env('IMPORT_MAX_RACK_ROWS', 10_000),
+        'circuits' => (int) env('IMPORT_MAX_CIRCUIT_ROWS', 10_000),
+        'virtual_machines' => (int) env('IMPORT_MAX_VIRTUAL_MACHINE_ROWS', 10_000),
+        'vendors' => (int) env('IMPORT_MAX_VENDOR_ROWS', 10_000),
+        'licenses' => (int) env('IMPORT_MAX_LICENSE_ROWS', 10_000),
+        'license_seats' => (int) env('IMPORT_MAX_LICENSE_SEAT_ROWS', 10_000),
+        'connections' => (int) env('IMPORT_MAX_CABLE_ROWS', 10_000),
+        'asset_types' => (int) env('IMPORT_MAX_TYPE_ROWS', 10_000),
+        'manufacturers' => (int) env('IMPORT_MAX_MAKE_ROWS', 10_000),
+        'asset_statuses' => (int) env('IMPORT_MAX_STATUS_ROWS', 10_000),
+        'departments' => (int) env('IMPORT_MAX_DEPARTMENT_ROWS', 10_000),
     ],
 
 ];
