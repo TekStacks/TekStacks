@@ -16,15 +16,15 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 /**
- * Incoming updates: the new records, changed fields and employees to mark as left that sources proposed, listed, applied
- * and rejected through ApplyIncomingUpdate with the token as the actor, as on the Incoming updates screen. Only the
- * record types the token may see are found. A spreadsheet import is started only in TekStacks.
+ * Incoming updates: the new records, changed fields, employees to mark as left and services to cancel that sources
+ * proposed, listed, applied and rejected through ApplyIncomingUpdate with the token as the actor, as on the Incoming
+ * updates screen. Only the record types the token may see are found. A spreadsheet import is started only in TekStacks.
  *
  * @group Imports
  *
  * @subgroup Incoming updates
  *
- * @subgroupDescription The new records and changed fields that sources propose, each old value beside the new, waiting for someone to apply or reject them. A full sync also proposes marking as left each employee it no longer sends (kind `status`), which is never applied automatically. Applying writes the record as the token, with the same checks as the record's form. Spreadsheet imports are started in TekStacks.
+ * @subgroupDescription The new records and changed fields that sources propose, each old value beside the new, waiting for someone to apply or reject them. A full sync also proposes marking as left each employee, and canceling each service, it no longer sends (kind `status`), which is never applied automatically. Applying writes the record as the token, with the same checks as the record's form. Spreadsheet imports are started in TekStacks.
  */
 class IncomingUpdateController extends ApiController
 {
@@ -36,7 +36,7 @@ class IncomingUpdateController extends ApiController
      * @queryParam state string pending, failed, applied or rejected. No-example
      * @queryParam source string The source's key, such as spreadsheet. No-example
      * @queryParam record_type string The record type, such as assets, employees or locations. No-example
-     * @queryParam kind string new, changed or status (an employee a full sync no longer sends, to mark as left). No-example
+     * @queryParam kind string new, changed or status (an employee or service a full sync no longer sends, to mark as left or to cancel). No-example
      * @queryParam batch string The id of the import or sync they came in (`imb_...`). No-example
      * @queryParam limit integer Up to 100 records, 25 by default. Example: 25
      * @queryParam starting_after string The last id of the page before, to get the next page. No-example

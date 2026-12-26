@@ -98,7 +98,7 @@ class LinkIndex extends Component implements HasActions, HasSchemas, HasTable
                     }),
             ])
             ->recordActions(RowActions::icons([
-                Action::make('star')->label(fn (Link $link) => in_array($link->getKey(), $this->starred(), true) ? 'Unstar' : 'Star for your dashboard')
+                Action::make('star')->label(fn (Link $link) => in_array($link->getKey(), $this->starred(), true) ? 'Unstar' : 'Star')
                     ->icon(fn (Link $link) => in_array($link->getKey(), $this->starred(), true) ? 'heroicon-s-star' : 'heroicon-o-star')
                     ->color(fn (Link $link) => in_array($link->getKey(), $this->starred(), true) ? 'warning' : 'gray')
                     ->action(function (Link $link) {

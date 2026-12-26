@@ -14,8 +14,9 @@ use Throwable;
 /**
  * Asks whether this install sends mail and, if so, for the SMTP server, and writes the answers to .env through
  * MailEnvFile, the writer Settings, Mail uses too, then applies them to the running app as Settings, Mail does: a cached
- * configuration is cleared and queue workers restart. MAIL_ENABLED is always written as true or false. Rerun it to
- * change the settings.
+ * configuration is cleared and queue workers restart. MAIL_ENABLED is always written as true or false. A mailer that
+ * delivers through something other than SMTP, such as ses, is replaced only when the person says so; log and array,
+ * which deliver nowhere, are replaced without asking. Rerun it to change the settings.
  */
 class MailSetup extends Command
 {
@@ -28,6 +29,14 @@ class MailSetup extends Command
         if (! $this->confirm('Does this instance send mail?', MailSwitch::on())) {
             $this->save(['MAIL_ENABLED' => 'false']);
             $this->components->info('Mail is off. Every flow takes its no-mail way.');
+
+            return self::SUCCESS;
+        }
+
+        $other = MailSettings::otherMailer();
+        if ($other !== null && ! $this->confirm("This install sends mail through {$other}, set in .env. Replace it with an SMTP server?", false)) {
+            $this->save(['MAIL_ENABLED' => 'true']);
+            $this->components->info("Mail is on through {$other}.");
 
             return self::SUCCESS;
         }

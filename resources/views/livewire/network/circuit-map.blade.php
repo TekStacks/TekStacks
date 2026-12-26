@@ -37,11 +37,6 @@
                 <option value="">Every kind</option>
                 @foreach (\App\Models\Circuit::KINDS as $key => $label)<option value="{{ $key }}">{{ $label }}</option>@endforeach
             </select>
-            <label class="sr-only" for="circuit-map-status">Status</label>
-            <select id="circuit-map-status" x-model="filters.status" class="form-select w-auto">
-                <option value="">Every status</option>
-                @foreach (\App\Models\Circuit::STATUSES as $key => $label)<option value="{{ $key }}">{{ $label }}</option>@endforeach
-            </select>
         </div>
 
         <div class="grid gap-4 lg:grid-cols-4">
@@ -76,15 +71,26 @@
 
             <aside class="space-y-4">
                 <section class="rounded-xl bg-white p-4 shadow-xs dark:bg-gray-800">
-                    <x-heading :level="2" title="Legend" />
+                    <x-heading :level="2" title="Legend">
+                        <p>Switch a status off to hide its circuits.</p>
+                    </x-heading>
                     <ul class="space-y-2 text-sm text-gray-700 dark:text-gray-300">
                         <template x-for="item in legend" :key="item.label">
-                            <li class="flex items-center gap-3">
-                                <svg width="32" height="14" aria-hidden="true" class="shrink-0">
+                            <li class="flex min-h-6 items-center gap-3">
+                                <svg width="32" height="14" aria-hidden="true" class="shrink-0" x-bind:class="item.on === false ? 'opacity-40' : ''">
                                     <line x1="2" y1="7" x2="30" y2="7" stroke-width="3" x-bind:stroke="item.color" x-bind:stroke-dasharray="item.dash ? '7 5' : null" />
                                     <text x-show="item.cross" x="16" y="12" text-anchor="middle" font-size="16" font-weight="700" fill="#dc2626">&times;</text>
                                 </svg>
-                                <span x-text="item.label"></span>
+                                <label class="grow" x-bind:for="item.status ? 'circuit-map-status-' + item.status : null" x-bind:class="item.status ? 'cursor-pointer' : ''" x-text="item.label"></label>
+                                <template x-if="item.status">
+                                    <div class="form-switch shrink-0">
+                                        <input type="checkbox" role="switch" class="peer sr-only" x-bind:id="'circuit-map-status-' + item.status"
+                                               x-bind:checked="item.on" x-on:change="toggleStatus(item.status)" />
+                                        <label x-bind:for="'circuit-map-status-' + item.status" class="peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500/50 dark:peer-not-checked:bg-gray-600">
+                                            <span class="bg-white shadow-sm" aria-hidden="true"></span>
+                                        </label>
+                                    </div>
+                                </template>
                             </li>
                         </template>
                     </ul>

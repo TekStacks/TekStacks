@@ -20,10 +20,16 @@ use InvalidArgumentException;
  * file, and from other sources when they differ) and those an importer may pick instead, the fields a row may carry with their labels, other headers a file may use for a
  * field, the rules each row is checked against before it becomes an incoming update, the class reading and
  * resolving fields a record does not hold as text, values a new record takes when a row does not give them, the fields only a new record needs (`new`), and what its
- * custom fields apply to (null when it has none). A type whose keys are matched together names them in `keys_label`. A type
+ * custom fields apply to (null when it has none). A type whose keys are matched together names them in `keys_label`. A
+ * source other than a file matches only records holding the row's value for each `sync_same` field it carries (a
+ * service's kind), and tells records sharing a key apart by its `sync_ties`: the first of those fields the row carries
+ * that some of them hold, then the next, taking the first left that no other row of the sync took, once every row
+ * holding all its ties has taken its record (a certificate by its expiry). A type
  * that is `add_only` has its records added and never changed, and the fields a type names `secret` wait encrypted and
  * are shown as Hidden. A type with `view` permissions is seen, uploaded, applied and rejected only by someone holding one
  * of them; a list is open to anyone who reviews. A type with a `feature` is seen only by a company whose plan has it.
+ * A type with an `ending` names the field that says a record has ended, the value a current record holds and the one
+ * that ends it (a service canceled, a person left): a full sync proposes that value for a record it no longer sends.
  */
 final class RecordTypes
 {
@@ -31,7 +37,7 @@ final class RecordTypes
     private const LIST = ['keys' => ['name'], 'match' => ['name'], 'fields' => ['name' => 'Name'], 'aliases' => [],
         'rules' => ['name' => ['required', 'string', 'max:60']], 'custom' => null];
 
-    /** @var array<string, array{label: string, keys: list<string>, sync_keys?: list<string>, keys_label?: string, match: list<string>, fields: array<string, string>, aliases: array<string, string>, rules: array<string, list<string>>, view?: list<string>, feature?: Feature, values?: class-string<IncomingEquipment|IncomingEmployees|IncomingDeviceModels|IncomingRecords>, joins?: array<string, list<string>>, defaults?: array<string, string>, new?: list<string>, add_only?: bool, secret?: list<string>, custom: ?string}> */
+    /** @var array<string, array{label: string, keys: list<string>, sync_keys?: list<string>, sync_same?: list<string>, sync_ties?: list<string>, keys_label?: string, match: list<string>, fields: array<string, string>, aliases: array<string, string>, rules: array<string, list<string>>, view?: list<string>, feature?: Feature, values?: class-string<IncomingEquipment|IncomingEmployees|IncomingDeviceModels|IncomingRecords>, joins?: array<string, list<string>>, defaults?: array<string, string>, new?: list<string>, add_only?: bool, secret?: list<string>, ending?: array{0: string, 1: string, 2: string}, custom: ?string}> */
     private const TYPES = [
         'locations' => [
             'label' => 'Location',
@@ -80,6 +86,7 @@ final class RecordTypes
                 'mobile' => ['nullable', 'string', 'max:40'], 'extension' => ['nullable', 'string', 'max:20']],
             'view' => ['employees.view'],
             'values' => IncomingEmployees::class,
+            'ending' => ['account_enabled', '1', '0'],
             // A row's name is joined from these when it has none.
             'joins' => ['name' => ['first_name', 'last_name']],
             'custom' => null,
@@ -119,6 +126,8 @@ final class RecordTypes
         'services' => [
             'label' => 'Service',
             'keys' => ['name'],
+            'sync_same' => ['kind'],
+            'sync_ties' => ['expires_on'],
             'match' => ['name', 'account_number', 'reference'],
             'fields' => ['name' => 'Name', 'kind' => 'Kind', 'vendor' => 'Vendor', 'account_number' => 'Account number', 'reference' => 'Reference',
                 'portal_url' => 'Managed at', 'cost' => 'Cost', 'term' => 'Term', 'purchased_on' => 'Purchased', 'expires_on' => 'Expires', 'status' => 'Status',
@@ -133,6 +142,7 @@ final class RecordTypes
             'feature' => Feature::Services,
             'values' => IncomingServices::class,
             'new' => ['kind'],
+            'ending' => ['status', 'active', 'cancelled'],
             'custom' => null,
         ],
         'clusters' => [
@@ -339,13 +349,30 @@ final class RecordTypes
     ];
 
     /**
-     * @return array{label: string, keys: list<string>, sync_keys?: list<string>, keys_label?: string, match: list<string>, fields: array<string, string>, aliases: array<string, string>, rules: array<string, list<string>>, view?: list<string>, feature?: Feature, values?: class-string<IncomingEquipment|IncomingEmployees|IncomingDeviceModels|IncomingRecords>, defaults?: array<string, string>, new?: list<string>, add_only?: bool, secret?: list<string>, custom: ?string}
+     * @return array{label: string, keys: list<string>, sync_keys?: list<string>, sync_same?: list<string>, sync_ties?: list<string>, keys_label?: string, match: list<string>, fields: array<string, string>, aliases: array<string, string>, rules: array<string, list<string>>, view?: list<string>, feature?: Feature, values?: class-string<IncomingEquipment|IncomingEmployees|IncomingDeviceModels|IncomingRecords>, defaults?: array<string, string>, new?: list<string>, add_only?: bool, secret?: list<string>, ending?: array{0: string, 1: string, 2: string}, custom: ?string}
      *
      * @throws InvalidArgumentException when the record type cannot be imported
      */
     public static function get(string $type): array
     {
         return self::TYPES[$type] ?? throw new InvalidArgumentException("{$type} cannot be imported.");
+    }
+
+    /**
+     * The ending status of the type as a person reads it ("Canceled"), or null when the type has none.
+     *
+     * @throws InvalidArgumentException when the record type cannot be imported
+     */
+    public static function ended(string $type): ?string
+    {
+        $types = self::get($type);
+        if (! isset($types['ending'])) {
+            return null;
+        }
+        [$field, , $value] = $types['ending'];
+        $values = $types['values'] ?? null;
+
+        return $values !== null && defined($values.'::CHOICES') ? ($values::CHOICES[$field][$value] ?? $value) : $value;
     }
 
     /**

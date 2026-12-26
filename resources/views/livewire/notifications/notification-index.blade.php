@@ -1,7 +1,7 @@
 <div class="max-w-3xl">
     <div class="mb-6 flex flex-wrap items-start justify-between gap-4">
         <x-heading title="Notifications" class="mb-0">
-            <p>Everything the bell has told you, newest first. Open one to go to its ticket and mark it read.
+            <p>Everything the bell has told you, newest first. Open one to see it and mark it read.
                 Old notifications are removed: read ones after {{ \App\Models\UserNotification::KEEP_READ_DAYS }} days,
                 and any after {{ \App\Models\UserNotification::KEEP_DAYS }}.</p>
         </x-heading>

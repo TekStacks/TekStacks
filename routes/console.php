@@ -40,6 +40,8 @@ Schedule::command('equipment:remind')->dailyAt('13:05')->withoutOverlapping()->o
 Schedule::command('loans:remind')->dailyAt('13:15')->withoutOverlapping()->onOneServer();
 Schedule::command('incoming:digest')->dailyAt('13:20')->withoutOverlapping()->onOneServer();
 Schedule::command('locations:geocode')->hourlyAt(35)->withoutOverlapping()->onOneServer();
+// Hourly, so a connection whose adapter asks for less than a day between syncs is synced on time.
+Schedule::command('sources:sync')->hourly()->withoutOverlapping()->onOneServer();
 // Community's nightly archive, keeping the last seven; an Admin turns it off in Settings, Backups. The switch is
 // read when the scheduler runs, never here, so artisan still starts before the database is set up. A package that backs
 // the install up its own way takes it off the schedule (NightlyBackup::replace()).

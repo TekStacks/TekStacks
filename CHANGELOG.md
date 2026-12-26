@@ -5,6 +5,25 @@ Changed, Fixed, Removed and Security.
 
 ## Unreleased
 
+## v1.32.0 (2026-12-26)
+
+### Added
+
+- The circuit map legend has a switch for each status, so you can hide active, planned or disconnected circuits.
+- A source added by a package can now sync from the Sources page: its key is tested when you add it, it syncs daily or with Sync now, and it proposes a status change for anything the provider no longer has.
+- A connection shows why its last sync failed, and people who manage sources are told after three failures in a row.
+- DigiCert is built in: add a connection with a View Only key and your SSL certificates arrive as services, kept current through renewals and revocations.
+
+### Changed
+
+- The circuit map's status dropdown is replaced by the legend switches.
+- Importer messages say that invalid and already listed rows wait under Needs fixing.
+- Some screen text now matches the app, and a company's own device model is marked Yours on the equipment form and page.
+
+### Fixed
+
+- Saving Mail settings or running `mail:setup` no longer switches an install on another mailer, such as SES, to SMTP.
+
 ## v1.31.0 (2026-12-25)
 
 ### Added

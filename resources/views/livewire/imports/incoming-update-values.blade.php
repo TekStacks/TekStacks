@@ -5,7 +5,11 @@
 @endphp
 <div class="max-w-md space-y-1 whitespace-normal px-3 py-2 text-sm">
     @if ($update->kind === \App\Models\IncomingUpdate::STATUS)
-        <p class="text-gray-800 dark:text-gray-100">Missing from {{ app(\App\Imports\Sources::class)->get($update->source)->name }} since {{ $update->created_at->local()->format('M j, Y g:i A') }}. {{ $update->state === \App\Models\IncomingUpdate::APPLIED ? 'Marked as left.' : 'Applying marks them as left.' }}</p>
+        <p class="text-gray-800 dark:text-gray-100">Missing from {{ app(\App\Imports\Sources::class)->get($update->source)->name }} since {{ $update->created_at->local()->format('M j, Y g:i A') }}. {{ match (true) {
+            $update->record_type === 'employees' => $update->state === \App\Models\IncomingUpdate::APPLIED ? 'Marked as left.' : 'Applying marks them as left.',
+            $update->state === \App\Models\IncomingUpdate::APPLIED => 'Marked as '.$update->endsAs().'.',
+            default => 'Applying marks it as '.$update->endsAs().'.',
+        } }}</p>
     @elseif ($update->kind === 'undo' && array_keys($update->values) === ['account_enabled'])
         <p class="text-gray-800 dark:text-gray-100">Marked as left by {{ app(\App\Imports\Sources::class)->get($update->source)->name }}. {{ $update->state === \App\Models\IncomingUpdate::APPLIED ? 'Made current again.' : 'Applying makes them current again.' }}</p>
     @else

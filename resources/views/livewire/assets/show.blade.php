@@ -11,7 +11,7 @@
         $row('Model', $asset->model, 'model', 'model'),
         // A reference only: the equipment keeps its own details, and nothing about it reaches a shared library.
         $row(($shared = \Illuminate\Support\Facades\Route::has('library.devices')) ? 'Device library' : 'Device model', ($entry = $asset->device_model_id ? \App\Models\DeviceModel::find($asset->device_model_id) : null)
-            ? new \Illuminate\Support\HtmlString(($shared ? '<a class="underline" href="'.e(route('library.devices', ['tableSearch' => $entry->model])).'">'.e($entry->label()).'</a> '.($entry->isVerified() ? 'Verified' : 'Community') : e($entry->label()))
+            ? new \Illuminate\Support\HtmlString(($shared ? '<a class="underline" href="'.e(route('library.devices', ['tableSearch' => $entry->model])).'">'.e($entry->label()).'</a> '.match (true) { ! $entry->isListed() => 'Yours', $entry->isVerified() => 'Verified', default => 'Community' } : e($entry->label()))
                 .(($face = app(\App\Catalog\Library::class)->image($entry->id, 'front')) ? '<img src="'.e(route('library.image', $face)).'" alt="Front of '.e($entry->label()).'" class="mt-2 w-full max-w-sm rounded bg-gray-900">' : ''))
             : null),
         // Web links only, so a stored value cannot become a script link.

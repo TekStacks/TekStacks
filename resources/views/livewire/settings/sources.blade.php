@@ -22,6 +22,13 @@
         @endforeach
     </section>
 
+    {{-- Always on the page, so each sync that starts or ends is announced. --}}
+    <div role="status" class="sr-only">
+        @foreach ($announcements as $announcement)
+            <p>{{ $announcement }}</p>
+        @endforeach
+    </div>
+
     {{-- Deleting removes the row holding the focused button, so focus moves to the list. --}}
     <section aria-label="Connections" tabindex="-1" class="focus:outline-none" x-data
         x-on:source-connection-deleted.window="setTimeout(() => $el.focus(), 100)">

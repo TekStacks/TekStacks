@@ -20,6 +20,22 @@ final class MailSettings
     public const ENCRYPTIONS = ['tls' => 'STARTTLS', 'ssl' => 'SSL/TLS', 'none' => 'None'];
 
     /**
+     * The mailers Settings and `mail:setup` set up: SMTP, and the ones an install starts with, which deliver nowhere.
+     */
+    public const SET_UP_HERE = ['smtp', 'log', 'array'];
+
+    /**
+     * The mailer the install sends through when it is one not set up here, such as ses; null for SMTP or an install
+     * not set up yet.
+     */
+    public static function otherMailer(): ?string
+    {
+        $mailer = (string) config('mail.default');
+
+        return in_array($mailer, self::SET_UP_HERE, true) ? null : $mailer;
+    }
+
+    /**
      * The switch and the SMTP server, never the password itself, only whether one is set.
      *
      * @return array{enabled: bool, host: ?string, port: ?int, encryption: string, username: ?string, password_set: bool, from_address: ?string, from_name: ?string}

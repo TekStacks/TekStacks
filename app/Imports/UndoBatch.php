@@ -16,15 +16,15 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Undoes an applied batch, spreadsheet imports included, by proposing incoming updates that reverse it, in a batch of
- * their own, for someone to apply or reject like any others. A record the batch changed, or a person it marked as left,
- * gets its old values back (an undo update), each field showing the value it holds now, which differs from the one the
- * batch wrote when it was changed after the import; a field already back to its old value is left out. A record the
- * batch created is deleted (a delete update), unless it was edited after the import (equipment changing hands counts)
- * or another record uses it, which keeps it and lists it on the undo with why; a record only a kept record uses is kept
- * too, and applying a delete checks both again. Needs incoming.review, imports.run and the permission to see the
- * batch's record type, and none of the permissions to write its records; reverses only the record types the person may
- * see, and is logged on the batch it undoes. An undo is never undone, and a batch is undone again only once its undo
- * has nothing waiting.
+ * their own, for someone to apply or reject like any others. A record the batch changed, or one it ended (a person
+ * marked as left, a service canceled), gets its old values back (an undo update), each field showing the value it holds
+ * now, which differs from the one the batch wrote when it was changed after the import; a field already back to its old
+ * value is left out. A record the batch created is deleted (a delete update), unless it was edited after the import
+ * (equipment changing hands counts) or another record uses it, which keeps it and lists it on the undo with why; a
+ * record only a kept record uses is kept too, and applying a delete checks both again. Needs incoming.review,
+ * imports.run and the permission to see the batch's record type, and none of the permissions to write its records;
+ * reverses only the record types the person may see, and is logged on the batch it undoes. An undo is never undone, and
+ * a batch is undone again only once its undo has nothing waiting.
  *
  * @api
  */

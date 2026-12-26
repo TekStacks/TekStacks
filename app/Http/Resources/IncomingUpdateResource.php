@@ -12,10 +12,10 @@ use Illuminate\Http\Request;
 
 /**
  * An incoming update, for /v1/incoming-updates: a new record, the changed fields of one, or (kind `status`) an employee
- * a full sync no longer sends, to mark as left, that a source proposed. `values` holds each field's old and new value,
- * a hidden field's as Hidden. `record` is the record it changes, or the one applying it wrote, as a stub; null for a new
- * one still waiting. `batch` is the id of the import or sync it came in. `client` is null for one with none;
- * `needs_client` says it waits for a client to be picked before it can be applied.
+ * or service a full sync no longer sends, to mark as left or to cancel, that a source proposed. `values` holds each
+ * field's old and new value, a hidden field's as Hidden. `record` is the record it changes, or the one applying it
+ * wrote, as a stub; null for a new one still waiting. `batch` is the id of the import or sync it came in. `client` is
+ * null for one with none; `needs_client` says it waits for a client to be picked before it can be applied.
  * `resolved_by` names the person or the company API token that applied or rejected it, null when its source applied it.
  *
  * @property IncomingUpdate $resource

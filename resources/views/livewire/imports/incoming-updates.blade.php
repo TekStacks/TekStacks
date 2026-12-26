@@ -44,14 +44,14 @@
                         </div>
                         <p class="mt-1 text-xs">Ended {{ $import->updated_at->local()->format('M j, g:i A') }}</p>
                         @if ($leftOut > 0)
-                            <p class="mt-2">Rows left out</p>
+                            <p class="mt-2">Rows waiting under Needs fixing in the import</p>
                             <ul class="mt-2 list-disc space-y-1 pl-5">
                                 @foreach (array_slice($import->refused, 0, 20) as $row)
                                     <li>Row {{ $row['row'] }}: {{ $row['reason'] }}</li>
                                 @endforeach
                             </ul>
                             @if ($leftOut > 20)
-                                <p class="mt-2">And {{ \Illuminate\Support\Number::format($leftOut - 20) }} more {{ str('row')->plural($leftOut - 20) }} left out.</p>
+                                <p class="mt-2">And {{ \Illuminate\Support\Number::format($leftOut - 20) }} more {{ str('row')->plural($leftOut - 20) }} {{ $leftOut - 20 === 1 ? 'needs' : 'need' }} fixing.</p>
                             @endif
                         @endif
                     </div>

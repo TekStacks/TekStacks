@@ -62,11 +62,11 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Incoming updates waiting for review, from every source: each new record or changed fields, old beside new, or a
- * person missing from a full sync since it ran, applied or rejected one at a time, a selection at once, or every
- * waiting update of the batch filtered on. Applying a person missing from a sync asks to confirm, and a bulk apply
- * says how many it marks as left. One refused in a bulk apply stays listed as failed with its reason. Filters narrow
- * the list by source, record type, kind, batch and state; those applied, by a person or automatically by their source,
- * are listed under the state filter. Needs
+ * record missing from a full sync since it ran (a person, or a service), applied or rejected one at a time, a selection
+ * at once, or every waiting update of the batch filtered on. Applying a record missing from a sync asks to confirm, and
+ * a bulk apply says how many people it marks as left and how many of each other type it ends. One refused in a bulk
+ * apply stays listed as failed with its reason. Filters narrow the list by source, record type, kind, batch and state;
+ * those applied, by a person or automatically by their source, are listed under the state filter. Needs
  * incoming.review, and lists only the record types the person may see. Uploading a CSV of locations, equipment,
  * employees, device models, software, licenses, license seats, services, clusters, links, accessories, VLANs, subnets,
  * IP addresses, racks, circuits, cables, virtual machines, vendors or the company's lists needs imports.run and takes
@@ -74,10 +74,11 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * and optionally the one field rows are matched on, then the field each of its columns goes to, guessed from its header
  * or taken from a saved mapping of that type or a ready-made one for another tool's export. It then runs as a queued
  * import. Each import the person started shows above the list, its progress, then its counts or failure, until it is
- * dismissed or a day has passed since it ended. Download CSV, with imports.run, gives a CSV to fill in for a record type,
- * with or without sample rows. Each import in the client whose rows wait for review is listed, with imports.run, with a
- * link to review it. With a batch filtered under Applied, Undo batch proposes the updates that reverse it and lists them
- * waiting, with the records it kept and why above them. Applying one that deletes a record asks first, naming it.
+ * dismissed or a day has passed since it ended. Download CSV, with imports.run, gives a CSV to fill in for a record
+ * type, with or without sample rows. Each import in the client whose rows wait for review is listed, with imports.run,
+ * with a link to review it. With a batch filtered under Applied, Undo batch proposes the updates that reverse it and
+ * lists them waiting, with the records it kept and why above them. Applying one that deletes a record asks first,
+ * naming it.
  */
 #[Layout('layouts::tenant')]
 #[Title('Incoming updates')]
@@ -99,7 +100,7 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
     /** What a file of each record type must know beyond its column names. */
     private const COLUMN_NOTES = ['assets' => 'Assigned to is the employee\'s email. New equipment needs a Type.',
         'employees' => 'A location or department not on its list yet is added when you complete the import. A file without emails: set Match rows on to Name.',
-        'device_models' => 'Each row needs a Make, Model and Type. A model already in the device library is left out.',
+        'device_models' => 'Each row needs a Make, Model and Type. A model already in the device library waits under Needs fixing as already listed.',
         'licenses' => 'A row matches the license of its Software with its Name, or the one with no name when the row gives none. New licenses go to employees unless Seats go to says otherwise. Software or a vendor not on its list yet is added when you complete the import. A key is stored encrypted and shown as Hidden.',
         'license_seats' => 'A row names its license by Software, and by License too when the software has several. Held by is the employee\'s email, or for a per machine license the equipment\'s serial number or asset tag, or a virtual machine\'s name. A seat already given is left as it is. Licenses and who holds them are never proposed: add or import them first.',
         'services' => 'New services need a Kind. A vendor not on the list yet is added when you complete the import.',
@@ -327,19 +328,22 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
             ->recordActions(RowActions::icons([
                 Action::make('apply')->label('Apply')->icon('heroicon-o-check')->color(fn (?IncomingUpdate $record) => $record?->kind === 'delete' ? 'danger' : 'gray')
                     ->visible($applicable)
-                    // An update waiting for its client asks first, for the client, and one deleting a record or marking someone
-                    // as left asks to confirm; any other applies at once.
+                    // An update waiting for its client asks first, for the client, and one deleting a record or ending one a
+                    // source no longer sends asks to confirm; any other applies at once.
                     ->requiresConfirmation(fn (?IncomingUpdate $record) => in_array($record?->kind, ['delete', IncomingUpdate::STATUS], true))
                     ->modalHeading(fn (IncomingUpdate $update) => match (true) {
                         $update->kind === 'delete' => 'Delete the '.RecordTypes::noun($update->record_type).(($name = self::recordName($update)) === null ? '' : " {$name}").'?',
-                        $update->kind === IncomingUpdate::STATUS => 'Mark '.($update->record()?->name ?? 'this employee').' as left?',
+                        $update->kind === IncomingUpdate::STATUS && $update->record_type === 'employees' => 'Mark '.($update->record()?->name ?? 'this employee').' as left?',
+                        $update->kind === IncomingUpdate::STATUS => self::endHeading($update),
                         $update->needsClient() => 'Apply this update',
                         default => null,
                     })->modalSubmitActionLabel('Apply')
                     ->modalDescription(fn (IncomingUpdate $update) => match (true) {
                         $update->kind === 'delete' => 'It is removed for good, as if it had never been imported.',
-                        $update->kind === IncomingUpdate::STATUS => app(Sources::class)->get($update->source)->name
+                        $update->kind === IncomingUpdate::STATUS && $update->record_type === 'employees' => app(Sources::class)->get($update->source)->name
                             .' no longer sends them. They are marked as left, and offboarding starts if your company runs it automatically.',
+                        $update->kind === IncomingUpdate::STATUS => app(Sources::class)->get($update->source)->name
+                            .' no longer sends it. It is marked as '.$update->endsAs().'.',
                         $update->needsClient() => 'It came through a connection tied to no client. If the client you pick already has this record, any changes wait under that client for you to review; otherwise the record is added there. Later updates for it go there too.',
                         default => null,
                     })
@@ -368,9 +372,11 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
                 Action::make('reject')->label('Reject')->icon('heroicon-o-x-mark')->color('danger')
                     ->visible($reviewable)
                     ->requiresConfirmation()->modalHeading('Reject this update?')
-                    ->modalDescription(fn (IncomingUpdate $update) => $update->kind === IncomingUpdate::STATUS
-                        ? 'Nothing is written to them, and the update leaves this list. This source does not propose them as left again unless it sends them again and they then go missing.'
-                        : self::rejectDescription(new Collection([$update])))
+                    ->modalDescription(fn (IncomingUpdate $update) => match (true) {
+                        $update->kind === IncomingUpdate::STATUS && $update->record_type === 'employees' => 'Nothing is written to them, and the update leaves this list. This source does not propose them as left again unless it sends them again and they then go missing.',
+                        $update->kind === IncomingUpdate::STATUS => 'Nothing is written to it, and the update leaves this list. This source does not propose it as '.$update->endsAs().' again unless it sends it again and it then goes missing.',
+                        default => self::rejectDescription(new Collection([$update])),
+                    })
                     ->action(function (IncomingUpdate $update) {
                         app(ApplyIncomingUpdate::class)->reject(auth()->user(), $update);
                         Notification::make()->title('Rejected')->success()->send();
@@ -404,7 +410,7 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
                 $this->narrowed() => 'Clear a filter, or pick another state, to see more.',
                 $applied() => 'Updates applied by a person, or automatically by their source, are listed here.',
                 $failed() => 'An update that cannot be applied in a bulk apply is listed here with its reason.',
-                default => 'Import a spreadsheet and what it would change shows here to apply or reject.',
+                default => 'Updates from a connected source, and those that undo a batch, show here to apply or reject. Rows of an imported spreadsheet are reviewed on the import\'s own page, under Imports to review.',
             });
     }
 
@@ -520,8 +526,8 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
     }
 
     /**
-     * What an apply confirmation says it does, how many records it deletes, how many employees it marks as left, and
-     * which updates it leaves for a client pick.
+     * What an apply confirmation says it does, how many records it deletes, how many employees it marks as left and
+     * records of each other type it ends, and which updates it leaves for a client pick.
      *
      * @param  Collection<int, IncomingUpdate>  $updates
      */
@@ -529,11 +535,20 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
     {
         $left = $updates->count() - self::applicable($updates)->count();
         $deletes = self::applicable($updates)->where('kind', 'delete')->count();
-        $leavers = self::applicable($updates)->where('kind', IncomingUpdate::STATUS)->count();
+        $ending = self::applicable($updates)->where('kind', IncomingUpdate::STATUS);
+        $leavers = $ending->where('record_type', 'employees')->count();
+        $ended = $ending->where('record_type', '!=', 'employees')->map(fn (IncomingUpdate $update) => [RecordTypes::noun($update->record_type), $update->endsAs()])
+            ->countBy(fn (array $ends) => implode('|', $ends))
+            ->map(function (int $count, string $ends) {
+                [$noun, $as] = explode('|', $ends);
+
+                return self::count($count, $noun).' '.($count === 1 ? 'is' : 'are')." marked as {$as}. ";
+            })->implode('');
 
         return trim((self::applicable($updates)->isEmpty() ? '' : 'Each is written to its record as if you applied it on its own. One that cannot be applied stays listed as failed with its reason, and the rest still apply. ')
             .($deletes === 0 ? '' : self::count($deletes, 'record').' '.($deletes === 1 ? 'is' : 'are').' deleted. ')
             .($leavers === 0 ? '' : self::count($leavers, 'employee').' '.($leavers === 1 ? 'is' : 'are').' marked as left, and offboarding starts if your company runs it automatically. ')
+            .$ended
             .($left === 0 ? '' : self::leftForClient($left)));
     }
 
@@ -1024,6 +1039,17 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
         $type = RecordTypes::get($recordType);
 
         return array_intersect_key($type['fields'], array_flip($type['match']));
+    }
+
+    /**
+     * The heading asking to end a record a source no longer sends: "Let shop.test go?" or "Mark Wiki Hosting as
+     * Canceled?".
+     */
+    private static function endHeading(IncomingUpdate $update): string
+    {
+        $name = self::recordName($update) ?? 'this '.RecordTypes::noun($update->record_type);
+
+        return $update->endsAs() === 'let go' ? "Let {$name} go?" : "Mark {$name} as {$update->endsAs()}?";
     }
 
     /**

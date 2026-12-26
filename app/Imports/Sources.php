@@ -2,11 +2,12 @@
 
 namespace App\Imports;
 
+use App\Imports\Adapters\DigiCert;
 use InvalidArgumentException;
 
 /**
- * Every source that can hand rows to the intake: the core's spreadsheet, then those packages add from their service
- * provider's boot():
+ * Every source that can hand rows to the intake: the core's spreadsheet and DigiCert, then those packages add from their
+ * service provider's boot():
  *
  *     $this->app->make(Sources::class)->add(new Source('intune', 'Intune', 'sync'));
  *
@@ -19,7 +20,13 @@ final class Sources
 
     public function __construct()
     {
-        $this->sources = ['spreadsheet' => new Source('spreadsheet', 'Spreadsheet', 'file')];
+        $this->sources = [
+            'spreadsheet' => new Source('spreadsheet', 'Spreadsheet', 'file'),
+            'digicert' => new Source('digicert', 'DigiCert', 'sync', ['region' => 'Region', 'api_key' => 'API key'], adapter: new DigiCert,
+                choices: ['region' => ['us' => 'US', 'eu' => 'Europe']],
+                help: ['region' => 'Europe for an account that signs in to CertCentral Europe, US for the rest.',
+                    'api_key' => 'Made in CertCentral under Automation, API Keys. A View Only key is enough: TekStacks only reads.']),
+        ];
     }
 
     public function add(Source $source): static

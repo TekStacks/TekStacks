@@ -14,13 +14,13 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * A new record, the changed fields of a matched one, or a person to mark as left (`STATUS`), that a source proposed, or
- * one that reverses an applied update when its batch is undone: the old values put back (undo, where `applied` holds
- * the value the batch wrote beside each field's old and new), or a record the batch created deleted (delete, `values`
- * holding what it has). `values` holds each field's old and new value ({field: {old, new}}). Its `state` is pending,
- * failed (with the `reason`; `resolved_at` is when it failed), applied or rejected. One from a connection with no
- * client has none, and shows only across all clients: a record a client owns waits there until someone picks one, and
- * one no client owns is applied there as it is.
+ * A new record, the changed fields of a matched one, or a record to end (`STATUS`, a person left or a service
+ * canceled), that a source proposed, or one that reverses an applied update when its batch is undone: the old values
+ * put back (undo, where `applied` holds the value the batch wrote beside each field's old and new), or a record the
+ * batch created deleted (delete, `values` holding what it has). `values` holds each field's old and new value
+ * ({field: {old, new}}). Its `state` is pending, failed (with the `reason`; `resolved_at` is when it failed), applied or
+ * rejected. One from a connection with no client has none, and shows only across all clients: a record a client owns
+ * waits there until someone picks one, and one no client owns is applied there as it is.
  */
 class IncomingUpdate extends Model implements OrganizationOptional
 {
@@ -33,7 +33,10 @@ class IncomingUpdate extends Model implements OrganizationOptional
     /** The values it proposes, some of them secret, are left out of its entries. */
     protected array $auditExcept = ['values'];
 
-    /** The kind of an update that marks a person a full sync no longer sends as left. It is never auto-applied. */
+    /**
+     * The kind of an update that ends a record a full sync no longer sends, with its type's ending status. It is never
+     * auto-applied.
+     */
     public const STATUS = 'status';
 
     public const PENDING = 'pending';
@@ -95,6 +98,17 @@ class IncomingUpdate extends Model implements OrganizationOptional
     public function resolvedByToken(): BelongsTo
     {
         return $this->belongsTo(ApiToken::class, 'resolved_by_api_token_id');
+    }
+
+    /**
+     * The status ending its record reads as mid sentence: "let go" for a domain or certificate, else its type's ending
+     * status ("Canceled"), or null when the type has none.
+     */
+    public function endsAs(): ?string
+    {
+        $record = $this->record();
+
+        return $record instanceof Service && $record->hasStates() ? 'let go' : RecordTypes::ended($this->record_type);
     }
 
     /**

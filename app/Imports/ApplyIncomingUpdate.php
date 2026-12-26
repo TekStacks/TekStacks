@@ -32,16 +32,16 @@ use Illuminate\Validation\ValidationException;
  * Both need incoming.review and the permission to see the record type, act only on a pending or failed update and are
  * logged on it. Many can be applied or rejected at once: a refusal then marks that update failed with its reason, and
  * the rest still go through. The record is written in the update's client; one with no client is applied only once
- * whoever applies it picks one of the company's clients, which it then keeps, and the pick is logged with it, while
- * one with no client whose record no client owns is applied as it is. When the picked client already has the record,
- * by the type's keys, nothing new is written: the record is linked, and the update becomes a change to it to review.
- * An update from a connection with auto-apply on can instead be applied with no person or token, logged as the source
- * acting, except one that marks someone as left. A secret field is decrypted only for the write class, and its entries
- * read it as Hidden. A status that handing equipment over replaced is kept among the update's values when the row
- * names none, so an undo puts it back. An update from an undo puts old values back without recording them as the source's, or deletes a
- * record the batch created through its write class, with the record's source links and field origins, unless it was
- * edited or used since the undo was proposed. Applying one needs imports.run in place of the write class's own
- * permission; rejecting one remembers nothing.
+ * whoever applies it picks one of the company's clients, which it then keeps, and the pick is logged with it, while one
+ * with no client whose record no client owns is applied as it is. When the picked client already has the record, by the
+ * type's keys, nothing new is written: the record is linked, and the update becomes a change to it to review. An update
+ * from a connection with auto-apply on can instead be applied with no person or token, logged as the source acting,
+ * except one that ends a record its source no longer sends. A secret field is decrypted only for the write class, and
+ * its entries read it as Hidden. A status that handing equipment over replaced is kept among the update's values when
+ * the row names none, so an undo puts it back. An update from an undo puts old values back without recording them as
+ * the source's, or deletes a record the batch created through its write class, with the record's source links and field
+ * origins, unless it was edited or used since the undo was proposed. Applying one needs imports.run in place of the
+ * write class's own permission; rejecting one remembers nothing.
  *
  * @api
  */
@@ -169,7 +169,7 @@ final class ApplyIncomingUpdate
      * @return Model the record written
      *
      * @throws AuthorizationException when the update came through no connection, or its connection has auto-apply off,
-     *                                when it marks someone as left, or when the write class refuses
+     *                                when it ends a record its source no longer sends, or when the write class refuses
      * @throws ValidationException when the write class refuses the values, or the update has no client
      * @throws Conflict when the update is no longer pending or failed
      */
@@ -180,7 +180,8 @@ final class ApplyIncomingUpdate
             throw new AuthorizationException('Auto-apply is not on for the connection this update came through.');
         }
         if ($update->kind === IncomingUpdate::STATUS) {
-            throw new AuthorizationException('Marking someone as left is never applied automatically.');
+            throw new AuthorizationException($update->record_type === 'employees' ? 'Marking someone as left is never applied automatically.'
+                : 'Ending a record its source no longer sends is never applied automatically.');
         }
 
         return Audit::as('source', fn () => $this->write(null, $update), app(Sources::class)->get($update->source)->name);
@@ -341,7 +342,7 @@ final class ApplyIncomingUpdate
      */
     private function matchedIn(?Actor $actor, IncomingUpdate $update, Organization $picked, Source $source): ?Model
     {
-        $match = app(Intake::class)->matched($update->source, $update->record_type, array_map(fn (array $field) => $field['new'], $update->values));
+        $match = app(Intake::class)->matched($update->source, $update->record_type, array_map(fn (array $field) => $field['new'], $update->values), $update);
         if ($match === null) {
             return null;
         }

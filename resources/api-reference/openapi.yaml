@@ -34133,12 +34133,12 @@ paths:
         -
           in: query
           name: kind
-          description: 'new, changed or status (an employee a full sync no longer sends, to mark as left).'
+          description: 'new, changed or status (an employee or service a full sync no longer sends, to mark as left or to cancel).'
           example: null
           required: false
           schema:
             type: string
-            description: 'new, changed or status (an employee a full sync no longer sends, to mark as left).'
+            description: 'new, changed or status (an employee or service a full sync no longer sends, to mark as left or to cancel).'
             example: null
         -
           in: query

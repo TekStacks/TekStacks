@@ -223,9 +223,9 @@ class TenantSettings extends Component implements HasActions, HasSchemas
                 ]),
                 Tab::make('Checklists')->key('checklists', isInheritable: false)->visible(fn () => app(Tenancy::class)->tenant()->hasFeature(Feature::Checklists))->schema([
                     ...self::autoStart('onboard', 'Start onboarding for new employees',
-                        'When a directory sync adds someone, an onboarding checklist is started for them. Also turns on Start onboarding when adding an employee by hand. Importing a spreadsheet never starts one.'),
+                        'When a connected source adds someone, an onboarding checklist is started for them. Also turns on Start onboarding when adding an employee by hand. Importing a spreadsheet never starts one.'),
                     ...self::autoStart('offboard', 'Start offboarding when an employee leaves',
-                        'When an employee is marked as left, by hand or by a directory sync that sees their account disabled, an offboarding checklist is started for them with a step for each piece of equipment they have.'),
+                        'When an employee is marked as left, by hand or by a connected source that sees their account disabled, an offboarding checklist is started for them with a step for each piece of equipment they have.'),
                 ]),
                 Tab::make('Clients')->key('clients', isInheritable: false)->visible(fn () => app(ClientsMode::class)->offered(app(Tenancy::class)->tenant()))->schema([
                     Toggle::make('manages_clients')

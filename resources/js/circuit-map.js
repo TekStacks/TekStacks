@@ -12,6 +12,11 @@ export const KINDS = {
     other: { label: 'Other', color: '#6b7280' },
 };
 const RED = '#dc2626';
+export const STATUSES = {
+    active: { label: 'Active', color: '#6b7280', dash: false },
+    planned: { label: 'Planned', color: '#6b7280', dash: true },
+    disconnected: { label: 'Disconnected', color: RED, dash: false, cross: true },
+};
 const FONT = 'Inter, ui-sans-serif, system-ui, sans-serif';
 
 const CLOUD = (fill, stroke) => 'data:image/svg+xml;utf8,' + encodeURIComponent(
@@ -64,14 +69,13 @@ function schematicStyle(dark) {
     ];
 }
 
-function legendItems(edges) {
+// The kinds drawn, then each status with whether its switch is on.
+function legendItems(edges, statuses) {
     const kinds = [...new Set(edges.map((e) => e.kind))].sort((a, b) => Object.keys(KINDS).indexOf(a) - Object.keys(KINDS).indexOf(b));
 
     return [
         ...kinds.map((k) => ({ label: (KINDS[k] ?? KINDS.other).label, color: (KINDS[k] ?? KINDS.other).color, dash: false })),
-        { label: 'Active', color: '#6b7280', dash: false },
-        { label: 'Planned', color: '#6b7280', dash: true },
-        { label: 'Disconnected', color: RED, dash: false, cross: true },
+        ...Object.entries(STATUSES).map(([status, item]) => ({ ...item, status, on: statuses[status] !== false })),
     ];
 }
 
@@ -117,7 +121,7 @@ export function registerCircuitMap(Alpine) {
         config,
         data: null,
         failed: false,
-        filters: { provider: '', kind: '', status: '' },
+        filters: { provider: '', kind: '', statuses: Object.fromEntries(Object.keys(STATUSES).map((status) => [status, true])) },
         tip: null,
         cy: null,
         map: null,
@@ -160,7 +164,12 @@ export function registerCircuitMap(Alpine) {
         },
 
         get legend() {
-            return legendItems(this.data?.edges ?? []);
+            return legendItems(this.data?.edges ?? [], this.filters.statuses);
+        },
+
+        // The legend drawn on an export: without the entries of hidden statuses.
+        get exportLegend() {
+            return this.legend.filter((item) => item.on !== false);
         },
 
         get unplaced() {
@@ -170,11 +179,25 @@ export function registerCircuitMap(Alpine) {
         shows(edge) {
             const f = this.filters;
 
-            return (!f.provider || edge.provider === f.provider) && (!f.kind || edge.kind === f.kind) && (!f.status || edge.status === f.status);
+            return (!f.provider || edge.provider === f.provider) && (!f.kind || edge.kind === f.kind) && f.statuses[edge.status] !== false;
         },
 
         filtered() {
-            return this.filters.provider !== '' || this.filters.kind !== '' || this.filters.status !== '';
+            return this.filters.provider !== '' || this.filters.kind !== '' || Object.values(this.filters.statuses).includes(false);
+        },
+
+        // The ids of the nodes to draw: every one, or while anything is filtered only those a shown circuit reaches.
+        visibleNodes() {
+            const nodes = this.data?.nodes ?? [];
+            if (!this.filtered()) {
+                return new Set(nodes.map((n) => n.id));
+            }
+
+            return new Set((this.data?.edges ?? []).filter((e) => this.shows(e)).flatMap((e) => [e.source, e.target]));
+        },
+
+        toggleStatus(status) {
+            this.filters.statuses[status] = !this.filters.statuses[status];
         },
 
         async drawSchematic() {
@@ -367,15 +390,14 @@ export function registerCircuitMap(Alpine) {
                 this.cy.batch(() => {
                     this.cy.elements().removeClass('hidden');
                     this.cy.edges().forEach((edge) => this.shows(edge.data()) || edge.addClass('hidden'));
-                    if (this.filtered()) {
-                        this.cy.nodes().forEach((node) => node.connectedEdges().not('.hidden').length || node.addClass('hidden'));
-                    }
+                    const visible = this.visibleNodes();
+                    this.cy.nodes().forEach((node) => visible.has(node.id()) || node.addClass('hidden'));
                 });
             }
             if (this.map) {
                 this.map.isStyleLoaded() && this.streetLayers();
-                const visible = new Set(this.data.edges.filter((e) => this.shows(e)).flatMap((e) => [e.source, e.target]));
-                this.markers.forEach(({ node, marker }) => (marker.getElement().style.display = !this.filtered() || visible.has(node.id) ? '' : 'none'));
+                const visible = this.visibleNodes();
+                this.markers.forEach(({ node, marker }) => (marker.getElement().style.display = visible.has(node.id) ? '' : 'none'));
             }
         },
 
@@ -429,7 +451,7 @@ export function registerCircuitMap(Alpine) {
             const root = new DOMParser().parseFromString(inner, 'image/svg+xml').documentElement;
             const width = parseFloat(root.getAttribute('width'));
             const height = parseFloat(root.getAttribute('height'));
-            const items = this.legend;
+            const items = this.exportLegend;
             let x = 16;
             const legend = items.map((item) => {
                 const line = `<line x1="${x}" y1="20" x2="${x + 28}" y2="20" stroke="${item.color}" stroke-width="3"${item.dash ? ' stroke-dasharray="7 5"' : ''}/>`
@@ -450,7 +472,7 @@ export function registerCircuitMap(Alpine) {
             const blob = this.withLightStyle(() => this.cy.png({ output: 'blob', full: false, scale, bg: '#ffffff' }));
             const image = await createImageBitmap(blob);
             const legendHeight = 40 * scale;
-            const items = this.legend;
+            const items = this.exportLegend;
             const canvas = document.createElement('canvas');
             const context = canvas.getContext('2d');
             context.font = `${12 * scale}px ${FONT}`;

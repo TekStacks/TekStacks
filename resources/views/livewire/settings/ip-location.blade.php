@@ -1,6 +1,6 @@
 <div class="space-y-6">
     <x-heading title="IP location">
-        <p>With your company's own MaxMind GeoLite2 account, IP lookup also shows roughly where an address is: its city, region, country and time zone. A GeoLite2 account is free from MaxMind; enter its account ID and a license key made for it.</p>
+        <p>With your company's own MaxMind GeoLite2 account, IP lookup also shows roughly where an address is: its city, region, country and time zone. A GeoLite2 account is free from MaxMind. Enter its account ID and a license key made for it.</p>
         <p>The license key is stored encrypted and never shown again; leave it blank to keep it. Without a key, IP lookup works as before and shows no location.</p>
     </x-heading>
 

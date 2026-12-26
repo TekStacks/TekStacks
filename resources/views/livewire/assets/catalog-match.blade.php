@@ -1,8 +1,11 @@
 @php
     $facts = fn ($d) => implode('. ', $d->facts());
-    $badge = fn ($d) => $d->isVerified()
-        ? '<span class="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800 dark:bg-green-500/15 dark:text-green-300">Verified</span>'
-        : '<span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300">Community</span>';
+    // An entry outside the library is the company's own; library entries are verified or community.
+    $badge = fn ($d) => match (true) {
+        ! $d->isListed() => '<span class="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-500/15 dark:text-blue-300">Yours</span>',
+        $d->isVerified() => '<span class="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800 dark:bg-green-500/15 dark:text-green-300">Verified</span>',
+        default => '<span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300">Community</span>',
+    };
 @endphp
 <div class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm dark:border-blue-500/30 dark:bg-blue-500/10">
     @if ($chosen)

@@ -1,6 +1,6 @@
 <div class="space-y-6">
     <x-heading title="Links">
-        <p>The addresses your team opens every day: admin portals, vendor sites, dashboards and consoles, shared by everyone here. Each says how to sign in and where the password is, never the password. Star the ones you use most for your home page. Equipment management addresses show below, from the equipment itself.</p>
+        <p>The addresses your team opens every day: admin portals, vendor sites, dashboards and consoles, shared by everyone here. Each says how to sign in and where the password is, never the password. Star the ones you use most to keep them at the top of Bookmarks. Equipment management addresses show below, from the equipment itself.</p>
     </x-heading>
     {{ $this->table }}
 

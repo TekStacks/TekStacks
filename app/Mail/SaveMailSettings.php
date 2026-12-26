@@ -12,9 +12,10 @@ use Illuminate\Validation\Rule;
 
 /**
  * Saves the install's Mail settings: the switch and the SMTP server, written to .env through MailEnvFile as `php
- * artisan mail:setup` writes them, then applied to the running app. Needs `settings.manage` and the section offered
- * (MailSettingsVisibility), and is refused when the server's environment sets mail or .env cannot be written, since
- * writing it would change nothing. Audited without the password.
+ * artisan mail:setup` writes them, then applied to the running app. When the mailer delivers through something other
+ * than SMTP, such as ses, only the switch and the From address and name are written and the mailer stays. Needs
+ * `settings.manage` and the section offered (MailSettingsVisibility), and is refused when the server's environment
+ * sets mail or .env cannot be written, since writing it would change nothing. Audited without the password.
  */
 final class SaveMailSettings
 {
@@ -38,11 +39,12 @@ final class SaveMailSettings
         }
 
         $sending = fn () => (bool) ($data['enabled'] ?? false);
+        $smtp = fn () => $sending() && MailSettings::otherMailer() === null;
         $valid = Validator::make($data, [
             'enabled' => ['required', 'boolean'],
-            'host' => [Rule::requiredIf($sending), 'nullable', 'string', 'max:255', 'not_regex:/\s/'],
-            'port' => [Rule::requiredIf($sending), 'nullable', 'integer', 'between:1,65535'],
-            'encryption' => [Rule::requiredIf($sending), 'nullable', Rule::in(array_keys(MailSettings::ENCRYPTIONS))],
+            'host' => [Rule::requiredIf($smtp), 'nullable', 'string', 'max:255', 'not_regex:/\s/'],
+            'port' => [Rule::requiredIf($smtp), 'nullable', 'integer', 'between:1,65535'],
+            'encryption' => [Rule::requiredIf($smtp), 'nullable', Rule::in(array_keys(MailSettings::ENCRYPTIONS))],
             'username' => ['nullable', 'string', 'max:255', 'not_regex:/[\r\n]/'],
             'password' => ['nullable', 'string', 'max:255', 'not_regex:/[\r\n]/'],
             'from_address' => [Rule::requiredIf($sending), 'nullable', 'email', 'max:255'],
@@ -52,7 +54,13 @@ final class SaveMailSettings
         ])->validate();
 
         $values = ['MAIL_ENABLED' => $valid['enabled'] ? 'true' : 'false'];
-        if ($valid['enabled']) {
+        if ($valid['enabled'] && MailSettings::otherMailer() !== null) {
+            // The transport is not one set up here, so only the sender is written and the mailer stays.
+            $values['MAIL_FROM_ADDRESS'] = trim((string) $valid['from_address']);
+            if (filled($valid['from_name'] ?? null)) {
+                $values['MAIL_FROM_NAME'] = trim($valid['from_name']);
+            }
+        } elseif ($valid['enabled']) {
             $values = MailEnvFile::smtp(
                 (string) $valid['host'],
                 (int) $valid['port'],
@@ -102,6 +110,10 @@ final class SaveMailSettings
                 ],
                 'username' => [$smtp['username'] ?? null, $values['MAIL_USERNAME']],
                 'password' => [$smtp['password'] ?? null, array_key_exists('MAIL_PASSWORD', $values) ? $values['MAIL_PASSWORD'] : $smtp['password'] ?? null],
+            ];
+        }
+        if (isset($values['MAIL_FROM_ADDRESS'])) {
+            $settings += [
                 'from_address' => [config('mail.from.address'), $values['MAIL_FROM_ADDRESS']],
                 'from_name' => [config('mail.from.name'), $values['MAIL_FROM_NAME'] ?? config('mail.from.name')],
             ];

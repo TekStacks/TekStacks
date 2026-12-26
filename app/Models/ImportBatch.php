@@ -14,8 +14,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * One import run or sync from a source, for one record type, in one client (none for a connection with no client): who
  * started it, the connection it came through (for a source that connects), how many rows it proposed as new or changed
- * or found unchanged, and for a full sync of people how many it proposed as left (`counts`), and each row it refused
- * with why (`refused`, a list of {row, reason}).
+ * or found unchanged, and for a full sync of people or services how many it proposed as left or to cancel (`counts`),
+ * and each row it refused with why (`refused`, a list of {row, reason}).
  * A queued import also holds its state (queued, running, done or failed), the rows read so far of its total, why it
  * failed, the file it reads until it ends, the field each of the file's columns goes to (`columns`), and the one field
  * rows are matched on when the importer picked one (`match_on`). A spreadsheet import keeps each row it read, with the
