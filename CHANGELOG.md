@@ -5,6 +5,8 @@ Changed, Fixed, Removed and Security.
 
 ## Unreleased
 
+## v1.33.1 (2026-12-29)
+
 ### Security
 
 - Updated nette/php-generator to 4.2.7, which fixes a high severity advisory (GHSA-gf66-crvh-w4mc), and league/commonmark to 2.12.1.
