@@ -5,6 +5,8 @@
     $chosen = array_intersect_key($row->choices ?? [], array_flip($both));
     $full = count(array_unique($chosen)) === 1 && count($chosen) === count($both) ? reset($chosen) : null;
     $matchedBy = $record !== null && ! $needsPick($row) ? $matchedOn($row, $record) : [];
+    // A field that takes several values adds to the record's rather than replacing them.
+    $adding = array_values(array_filter($both, fn (string $field) => \App\Imports\RecordTypes::adds($batch->record_type, $field)));
 @endphp
 <div class="space-y-3">
     @foreach ($peers($row) as $peer)
@@ -34,6 +36,9 @@
                 @if (\App\Imports\ReviewImportRow::undecided($row) !== [])
                     <p class="font-medium text-amber-800 dark:text-amber-300">Choose Keep existing or Use imported for {{ $labelsOf(\App\Imports\ReviewImportRow::undecided($row)) }}.</p>
                 @endif
+                @foreach ($adding as $field)
+                    <p>{{ $labelsOf([$field]) }}: Use imported {{ implode(' and ', \App\Imports\RecordTypes::additions($batch->record_type, $field, $row->changes[$field]['old'], $row->changes[$field]['new'])) }}. The addresses on the record stay.</p>
+                @endforeach
                 @if ($fills !== [])
                     <p>Blank on the record, so filled either way: {{ $labelsOf($fills) }}.</p>
                 @endif
@@ -42,9 +47,10 @@
         </div>
         @if ($record !== null)
             @php($changedFields = array_keys($row->changes ?? []))
+            @php($replaced = array_filter($changedFields, fn (string $field) => ! \App\Imports\RecordTypes::adds($batch->record_type, $field)))
             <div class="flex flex-wrap items-center gap-3 text-xs">
                 <strong class="font-semibold text-gray-800 dark:text-gray-100" title="{{ $labelsOf($changedFields) }}">{{ $changedFields === [] ? 'No changes' : count($changedFields).' '.str('change')->plural(count($changedFields)) }}</strong>
-                @if ($changedFields !== [])
+                @if ($replaced !== [])
                     <span class="flex items-center gap-1 text-gray-500 dark:text-gray-400">
                         <span class="rounded bg-red-50 px-2 py-0.5 text-red-900 dark:bg-red-500/15 dark:text-red-200">Current</span>
                         <span aria-hidden="true">&rarr;</span><span class="sr-only">becomes</span>

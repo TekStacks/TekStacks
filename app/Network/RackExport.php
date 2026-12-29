@@ -106,6 +106,7 @@ final class RackExport
         $row['Department'] = $thing->departmentName();
         $row['Assigned to'] = $thing->currentCustody?->holderName();
         $row['IP addresses'] = IpAddress::where('asset_id', $thing->getKey())->pluck('address')->implode(', ') ?: null;
+        $row['MAC addresses'] = $thing->macAddresses()->get()->map->formatted()->implode(', ') ?: null;
         $row['Purchased'] = $thing->purchased_at?->toDateString();
         $row['Price'] = $thing->purchase_price !== null ? number_format((float) $thing->purchase_price, 2, '.', '') : null;
         $row['Vendor'] = $thing->vendor?->name;
@@ -129,7 +130,7 @@ final class RackExport
     private function blank(): array
     {
         $columns = ['Rack', 'Face', 'Position', 'Height (U)', 'Depth', 'Kind', 'Role', 'Asset tag', 'Name or hostname', 'Type', 'Make', 'Model',
-            'Serial number', 'Status', 'Condition', 'Location', 'Room', 'Department', 'Assigned to', 'IP addresses', 'Purchased', 'Price',
+            'Serial number', 'Status', 'Condition', 'Location', 'Room', 'Department', 'Assigned to', 'IP addresses', 'MAC addresses', 'Purchased', 'Price',
             'Vendor', 'Order number', 'Warranty contract', 'Warranty expires', 'End of life',
             ...array_values($this->specLabels()), ...$this->customFields()->pluck('label')->all(), 'Notes', 'Link'];
 

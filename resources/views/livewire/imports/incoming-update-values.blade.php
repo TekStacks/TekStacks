@@ -20,6 +20,8 @@
                     <dd class="break-words text-gray-800 dark:text-gray-100">
                         @if ($update->kind === 'delete')
                             {{ \App\Imports\RecordTypes::shown($update->record_type, $field, $value['old'], $checkboxes) ?? 'None' }}
+                        @elseif ($update->kind === 'changed' && \App\Imports\RecordTypes::adds($update->record_type, $field))
+                            {{ implode('. ', array_map(ucfirst(...), \App\Imports\RecordTypes::additions($update->record_type, $field, $value['old'], $value['new']))) }}
                         @else
                             @if (in_array($update->kind, ['changed', 'undo'], true))
                                 <span class="text-gray-500 line-through dark:text-gray-400">{{ \App\Imports\RecordTypes::shown($update->record_type, $field, $value['old'], $checkboxes) ?? 'None' }}</span>

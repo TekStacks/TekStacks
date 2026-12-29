@@ -4,11 +4,14 @@ namespace App\Http\Resources;
 
 use App\Features\Feature;
 use App\Models\Asset;
+use App\Models\AssetMacAddress;
 use Illuminate\Http\Request;
 
 /**
  * A piece of equipment, for GET /v1/equipment and the MCP server's equipment tools. Its rack placement, ports count
  * and power appear only for a reader with network.view on a plan with Network. `custody` appears when loaded.
+ * `mac_addresses` lists every MAC address, each with its label and the port it is tied to; the oldest also reads as the
+ * `mac_address` spec.
  *
  * @property Asset $resource
  */
@@ -17,7 +20,7 @@ class AssetResource extends PublicResource
     public const OBJECT = 'asset';
 
     public const WITH = ['type', 'manufacturer', 'deviceModel', 'statusLabel', 'location', 'room', 'cluster', 'department', 'vendor', 'warrantyContract',
-        'currentCustody.employee', 'disposalVendor', 'sanitizedBy', 'rack', 'shelf'];
+        'currentCustody.employee', 'disposalVendor', 'sanitizedBy', 'rack', 'shelf', 'macAddresses.port'];
 
     public const INCLUDES = ['custody' => CustodyResource::class];
 
@@ -47,7 +50,13 @@ class AssetResource extends PublicResource
             'warranty_contract' => $this->stub('warrantyContract'),
             'order_number' => $asset->order_number,
             'warranty_expires_on' => $this->date($asset->warranty_expires_at),
-            'specs' => (object) ($asset->specs ?? []),
+            'specs' => (object) [...$asset->specs ?? [], ...($asset->macAddresses->isEmpty() ? [] : ['mac_address' => $asset->macAddresses->first()->formatted()])],
+            'mac_addresses' => $asset->macAddresses->map(fn (AssetMacAddress $mac) => [
+                'id' => $mac->public_id,
+                'address' => $mac->formatted(),
+                'label' => $mac->label,
+                'port' => $mac->port === null ? null : self::stubFor($mac->port),
+            ])->values()->all(),
             'identifiers' => (object) ($asset->identifiers ?? []),
             'custom' => (object) ($asset->custom ?? []),
             'notes' => $asset->notes,

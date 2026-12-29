@@ -35,6 +35,7 @@ use App\Lookups\Lookups;
 use App\Models\Accessory;
 use App\Models\Asset;
 use App\Models\AssetField;
+use App\Models\AssetMacAddress;
 use App\Models\AssetTagSeries;
 use App\Models\AssetType;
 use App\Models\Change;
@@ -115,7 +116,7 @@ final class RecordWriters
 {
     /** @var array<string, class-string<Model>> */
     public const MODELS = [
-        'accessories' => Accessory::class, 'assets' => Asset::class, 'asset_fields' => AssetField::class, 'asset_statuses' => Status::class,
+        'accessories' => Accessory::class, 'assets' => Asset::class, 'asset_mac_addresses' => AssetMacAddress::class, 'asset_fields' => AssetField::class, 'asset_statuses' => Status::class,
         'asset_tag_series' => AssetTagSeries::class, 'asset_types' => AssetType::class, 'changes' => Change::class, 'checklists' => Checklist::class,
         'checklist_items' => ChecklistItem::class, 'checklist_templates' => ChecklistTemplate::class, 'circuits' => Circuit::class, 'clusters' => Cluster::class,
         'connections' => Connection::class, 'contacts' => Contact::class, 'departments' => Department::class, 'device_models' => DeviceModel::class,
@@ -579,7 +580,8 @@ final class RecordWriters
             'after' => ['asset_fields', 'asset_field_asset_type', 'racks', 'rack_items', 'clusters'],
             'write' => function (array $v) use ($fields) {
                 // Disposing takes equipment off its location, so a disposed one's room is no longer at it.
-                $data = [...self::pick($v, filled($v['disposed_at'] ?? null) ? array_diff($fields, ['room_id']) : $fields), 'specs' => self::json($v, 'specs'), 'identifiers' => self::json($v, 'identifiers'), 'custom' => $this->custom($v)];
+                $data = [...self::pick($v, filled($v['disposed_at'] ?? null) ? array_diff($fields, ['room_id']) : $fields), 'specs' => self::json($v, 'specs'), 'identifiers' => self::json($v, 'identifiers'), 'custom' => $this->custom($v),
+                    ...self::pick($v, ['mac_addresses'])];
                 // Assigned and disposed are custody changes with actions of their own.
                 $status = self::find(Status::class, $v['status_id'] ?? null);
                 if ($status !== null && in_array($status->role, [null, 'available'], true)) {
@@ -602,6 +604,17 @@ final class RecordWriters
             },
             'change' => fn (Asset $asset, array $v) => app(SaveAsset::class)($this->admin, $asset, array_key_exists('specs', $v) ? [...$v, 'specs' => self::json($v, 'specs')] : $v),
             'delete' => fn (Asset $asset) => app(DeleteAsset::class)($this->admin, $asset)];
+    }
+
+    private function writeAssetMacAddresses(): array
+    {
+        // Added to the ones the equipment has, disposed equipment included.
+        return ['columns' => ['asset_id', 'address', 'label', 'port_id'], 'after' => ['ports'], 'write' => function (array $v) {
+            $asset = self::find(Asset::class, $v['asset_id'] ?? null) ?? throw new CellRefused('The MAC address names no equipment in this export.');
+            $port = self::find(Port::class, $v['port_id'] ?? null);
+
+            return app(SaveAsset::class)->restoreMacAddress($this->admin, $asset, [...Arr::except($v, ['port_id']), 'port' => $port?->number]);
+        }];
     }
 
     private function placeInRack(Asset $asset, array $v): void
@@ -1162,10 +1175,9 @@ final class RecordWriters
             'write' => function (array $v) {
                 $asset = self::find(Asset::class, $v['asset_id']);
                 $number = (int) ($v['number'] ?? 0);
-                app(Ports::class)->save($this->admin, $asset, $number, [...Arr::except($v, ['asset_id', 'number', 'native_vlan_id', 'lag_id']),
-                    'native_vlan' => $this->publicIdOf('vlans', $v['native_vlan_id'] ?? null), 'lag' => $this->publicIdOf('lags', $v['lag_id'] ?? null)]);
 
-                return $asset->ports()->where('number', $number)->first();
+                return app(Ports::class)->restore($this->admin, $asset, $number, [...Arr::except($v, ['asset_id', 'number', 'native_vlan_id', 'lag_id']),
+                    'native_vlan' => $this->publicIdOf('vlans', $v['native_vlan_id'] ?? null), 'lag' => $this->publicIdOf('lags', $v['lag_id'] ?? null)]);
             }];
     }
 

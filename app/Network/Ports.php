@@ -91,6 +91,21 @@ final class Ports
     }
 
     /**
+     * Saves port $number as save() does and keeps its row even when nothing describes it, as a company import restores
+     * every port its export carries.
+     *
+     * @param  array<string, mixed>  $data  as for save()
+     */
+    public function restore(?Actor $actor, Asset $asset, int $number, array $data): Port
+    {
+        return DB::transaction(function () use ($actor, $asset, $number, $data) {
+            $this->save($actor, $asset, $number, $data);
+
+            return $asset->ports()->firstOrCreate(['number' => $number]);
+        });
+    }
+
+    /**
      * A link aggregation group on the device, with exactly the member ports given (port numbers); ports past the
      * device's count are left out.
      *

@@ -7,6 +7,7 @@ use App\Assets\AssetStatus;
 use App\Assets\Custody;
 use App\Assets\DisposalMethod;
 use App\Assets\DisposeAsset;
+use App\Assets\MacAddress;
 use App\Assets\SaveAsset;
 use App\Assets\Unreturned;
 use App\Features\Feature;
@@ -15,6 +16,7 @@ use App\Http\Resources\AssetResource;
 use App\Http\Resources\CustodyResource;
 use App\Models\Asset;
 use App\Models\AssetCustody;
+use App\Models\AssetMacAddress;
 use App\Models\AssetTagSeries;
 use App\Models\AssetType;
 use App\Models\Cluster;
@@ -36,6 +38,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Equipment: the list with the app's filters, a record, its custody, what has not
@@ -86,7 +89,7 @@ class EquipmentController extends ApiController
      * @queryParam warranty_contract string No-example
      * @queryParam disposed string false by default, true for disposed only, all for both. Example: false
      * @queryParam rack_role string A rack role, such as core; needs network.view and the plan's network documentation. No-example
-     * @queryParam search string Matches the asset tag, serial number, name or model. Example: SIT
+     * @queryParam search string Matches the asset tag, serial number, name or model, or a MAC address in any format (AA:BB:CC:DD:EE:FF, AA-BB-CC-DD-EE-FF, AABBCCDDEEFF). Example: SIT
      * @queryParam include string custody adds every holding. No-example
      * @queryParam limit integer Up to 100 records, 25 by default. Example: 25
      * @queryParam starting_after string The last id of the page before, to get the next page. No-example
@@ -143,8 +146,10 @@ class EquipmentController extends ApiController
         }
         if ($request->filled('search')) {
             $like = ReferenceController::like($request->query('search'));
+            $digits = MacAddress::digits($request->query('search'));
             $query->where(fn (Builder $q) => $q->where('asset_tag', 'like', $like)->orWhere('serial_number', 'like', $like)
-                ->orWhere('name', 'like', $like)->orWhere('model', 'like', $like));
+                ->orWhere('name', 'like', $like)->orWhere('model', 'like', $like)
+                ->when($digits !== null, fn (Builder $q) => $q->orWhereIn('id', AssetMacAddress::query()->where('address', $digits)->select('asset_id'))));
         }
 
         return $this->list($request, $query, AssetResource::class, ['custody']);
@@ -228,10 +233,13 @@ class EquipmentController extends ApiController
      * @bodyParam warranty_contract string A warranty contract's id. No-example
      * @bodyParam order_number string No-example
      * @bodyParam warranty_expires_on string YYYY-MM-DD. No-example
-     * @bodyParam specs object The type's spec fields, by key. No-example
+     * @bodyParam specs object The type's spec fields, by key. A mac_address here is added when the equipment does not have it, removing none. No-example
      * @bodyParam identifiers object The make's identifier fields, by key. No-example
      * @bodyParam custom object Custom fields, by key. No-example
      * @bodyParam notes string No-example
+     * @bodyParam mac_addresses object[] Its MAC addresses. No-example
+     * @bodyParam mac_addresses[].address string required 12 hexadecimal digits in any format, stored as AA:BB:CC:DD:EE:FF; on no other equipment of the client. No-example
+     * @bodyParam mac_addresses[].label string Up to 60 characters, such as Wi-Fi, Ethernet or iDRAC. No-example
      * @bodyParam tag_series string Takes the next tag from this series. No-example
      * @bodyParam assign_to string Hands it to this employee at once; needs assets.assign. No-example
      * @bodyParam client string The client, for a token for all clients. Example: :client
@@ -240,7 +248,7 @@ class EquipmentController extends ApiController
      */
     public function store(Request $request, SaveAsset $save): JsonResponse
     {
-        $body = $this->body($request, [...array_keys(self::FIELDS), ...array_keys(self::REFERENCES), 'device_model', 'tag_series', 'assign_to']);
+        $body = $this->body($request, [...array_keys(self::FIELDS), ...array_keys(self::REFERENCES), 'device_model', 'tag_series', 'assign_to', 'mac_addresses']);
         $this->requireClient();
         $this->shape($body, creating: true);
         $token = $this->token($request);
@@ -252,7 +260,7 @@ class EquipmentController extends ApiController
         }
         $entry = $this->resolve(DeviceModel::query()->visibleTo(), $body['device_model'] ?? null, 'device_model');
 
-        $asset = $this->named($this->names(), fn () => $save($token, null, $this->data($body), $series, $entry, $assignTo));
+        $asset = $this->named($this->names(), fn () => $save($token, null, $this->data($body, null), $series, $entry, $assignTo));
 
         return $this->equipment($request, $asset->fresh(), 201);
     }
@@ -284,10 +292,15 @@ class EquipmentController extends ApiController
      * @bodyParam warranty_contract string A warranty contract's id. No-example
      * @bodyParam order_number string No-example
      * @bodyParam warranty_expires_on string YYYY-MM-DD. No-example
-     * @bodyParam specs object The type's spec fields, by key. No-example
+     * @bodyParam specs object The type's spec fields, by key. A mac_address here is added when the equipment does not have it, removing none. No-example
      * @bodyParam identifiers object The make's identifier fields, by key. No-example
      * @bodyParam custom object Custom fields, by key. No-example
      * @bodyParam notes string No-example
+     * @bodyParam mac_addresses object[] The whole list of MAC addresses: one with an id is changed, one without is added, and those left out are removed; null or an empty list removes them all. Left out, the list stays as it is. No-example
+     * @bodyParam mac_addresses[].id string The id of the MAC address it changes. No-example
+     * @bodyParam mac_addresses[].address string required 12 hexadecimal digits in any format, stored as AA:BB:CC:DD:EE:FF; on no other equipment of the client. No-example
+     * @bodyParam mac_addresses[].label string Up to 60 characters, such as Wi-Fi, Ethernet or iDRAC. No-example
+     * @bodyParam mac_addresses[].port string The id of one of this equipment's own ports, or null for none. Left out, the port stays as it is. No-example
      *
      * @apiResource App\Http\Resources\AssetResource
      */
@@ -295,7 +308,7 @@ class EquipmentController extends ApiController
     {
         $asset = $this->find(Asset::class, $asset);
         $this->workIn($asset);
-        $body = $this->body($request, [...array_keys(self::FIELDS), ...array_keys(self::REFERENCES), 'device_model', 'tag_series']);
+        $body = $this->body($request, [...array_keys(self::FIELDS), ...array_keys(self::REFERENCES), 'device_model', 'tag_series', 'mac_addresses']);
         $this->shape($body, creating: false);
         $series = $this->resolve(AssetTagSeries::query()->active(), $body['tag_series'] ?? null, 'tag_series');
 
@@ -304,7 +317,7 @@ class EquipmentController extends ApiController
             ? $this->resolve(DeviceModel::query()->visibleTo(), $body['device_model'], 'device_model')
             : ($asset->device_model_id ? DeviceModel::find($asset->device_model_id) : null);
 
-        $this->named($this->names(), fn () => $save($this->token($request), $asset, $this->data($body), $series, $entry));
+        $this->named($this->names(), fn () => $save($this->token($request), $asset, $this->data($body, $asset), $series, $entry));
 
         return $this->equipment($request, $asset->fresh());
     }
@@ -510,6 +523,12 @@ class EquipmentController extends ApiController
         foreach (['specs', 'identifiers', 'custom'] as $object) {
             $rules[$object] = ['nullable', 'array'];
         }
+        $rules['mac_addresses'] = ['nullable', 'array'];
+        $rules['mac_addresses.*'] = ['array'];
+        foreach (['id', 'label', 'port'] as $text) {
+            $rules["mac_addresses.*.{$text}"] = ['nullable', 'string'];
+        }
+        $rules['mac_addresses.*.address'] = ['required', 'string'];
         $rules['is_loaner'] = ['boolean'];
         $rules['purchase_price'] = ['nullable', 'numeric'];
         if ($creating) {
@@ -520,12 +539,16 @@ class EquipmentController extends ApiController
     }
 
     /**
-     * The body as SaveAsset takes it: its field names, references as keys resolved inside the company and client.
+     * The body as SaveAsset takes it: its field names, references as keys resolved inside the company and client, and
+     * each MAC address's port as the number of one of this equipment's own ports.
      *
      * @param  array<string, mixed>  $body
+     * @param  Asset|null  $asset  the equipment edited, null on an add
      * @return array<string, mixed>
+     *
+     * @throws ValidationException when a reference or a MAC address's port is not found
      */
-    private function data(array $body): array
+    private function data(array $body, ?Asset $asset): array
     {
         $data = [];
         foreach (self::FIELDS as $field => $column) {
@@ -536,6 +559,16 @@ class EquipmentController extends ApiController
         foreach (self::REFERENCES as $field => [$column, $model]) {
             if (array_key_exists($field, $body)) {
                 $data[$column] = $this->key($model, $body[$field], $field);
+            }
+        }
+        if (array_key_exists('mac_addresses', $body)) {
+            $data['mac_addresses'] = $body['mac_addresses'] ?? [];
+            foreach ($data['mac_addresses'] as $i => $row) {
+                if (filled($row['port'] ?? null)) {
+                    $port = $asset?->ports()->where('public_id', $row['port'])->first()
+                        ?? throw ValidationException::withMessages(["mac_addresses.{$i}.port" => ['Pick one of this equipment\'s ports.']]);
+                    $data['mac_addresses'][$i]['port'] = $port->number;
+                }
             }
         }
 

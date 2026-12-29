@@ -15,7 +15,6 @@ final class TypeSpecs
         'cpu' => 'CPU',
         'ram' => 'RAM',
         'storage' => 'Storage',
-        'mac_address' => 'MAC address',
     ];
 
     /** A camera's details: its shape, how it is powered, its lenses and what it can do. */
@@ -30,7 +29,6 @@ final class TypeSpecs
         'microphone' => 'Microphone',
         'ip_rating' => 'Weather rating',
         'ip_address' => 'IP address',
-        'mac_address' => 'MAC address',
         'management_url' => 'Management URL',
     ];
 
@@ -79,11 +77,11 @@ final class TypeSpecs
         return match ($typeKey) {
             'laptop', 'desktop', 'workstation' => self::COMPUTER,
             'server' => [...self::COMPUTER, 'cpu_cores' => 'CPU cores', 'hypervisor' => 'Hypervisor', 'rack_location' => 'Rack location', 'ip_address' => 'IP address', 'management_url' => 'Management URL (iDRAC, iLO, IPMI)'],
-            'storage' => ['ip_address' => 'IP address', 'mac_address' => 'MAC address', 'management_url' => 'Management URL', 'hypervisor' => 'Hypervisor', 'cpu_cores' => 'CPU cores', 'ram' => 'RAM'],
+            'storage' => ['ip_address' => 'IP address', 'management_url' => 'Management URL', 'hypervisor' => 'Hypervisor', 'cpu_cores' => 'CPU cores', 'ram' => 'RAM'],
             'phone', 'tablet' => ['imei' => 'IMEI', 'phone_number' => 'Phone number', 'carrier' => 'Carrier', 'os' => 'Operating system'],
             'monitor' => ['size' => 'Size', 'resolution' => 'Resolution'],
-            'printer' => ['ip_address' => 'IP address', 'mac_address' => 'MAC address', 'management_url' => 'Management URL'],
-            'network', 'switch', 'router', 'firewall', 'access_point', 'console_server', 'ups', 'pdu' => ['ip_address' => 'IP address', 'mac_address' => 'MAC address', 'management_url' => 'Management URL'],
+            'printer' => ['ip_address' => 'IP address', 'management_url' => 'Management URL'],
+            'network', 'switch', 'router', 'firewall', 'access_point', 'console_server', 'ups', 'pdu' => ['ip_address' => 'IP address', 'management_url' => 'Management URL'],
             'dock' => ['connection' => 'Connection type'],
             'camera' => self::CAMERA,
             default => [],

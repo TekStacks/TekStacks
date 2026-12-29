@@ -47,7 +47,10 @@
     // A management address links out, http or https only, so a stored value cannot become a script link.
     $link = fn ($value) => is_string($value) && preg_match('#^https?://#i', $value)
         ? new \Illuminate\Support\HtmlString('<a class="underline" href="'.e($value).'" target="_blank" rel="noopener noreferrer">'.e($value).'</a>') : $value;
-    $specs = array_filter(array_map(fn ($key, $label) => $row($label, in_array($key, \App\Assets\TypeSpecs::URLS, true) ? $link($asset->specs[$key] ?? null) : \App\Assets\TypeSpecs::display($key, $asset->specs[$key] ?? null), null, $key === 'mac_address' ? 'mac_address' : null), array_keys($fields), $fields));
+    $specs = array_filter(array_map(fn ($key, $label) => $row($label, in_array($key, \App\Assets\TypeSpecs::URLS, true) ? $link($asset->specs[$key] ?? null) : \App\Assets\TypeSpecs::display($key, $asset->specs[$key] ?? null)), array_keys($fields), $fields));
+    // The one a source wrote says where it came from.
+    $macRows = $macs->map(fn ($mac) => [...$row($mac->label ?: 'MAC address', $mac->formatted(), null, $mac->address === $importedMac ? 'mac_address' : null), 'detail' => $macPorts[$mac->public_id] ?? null,
+        'actions' => $this->editMacAddressAction->isVisible() ? new \Illuminate\Support\HtmlString(($this->editMacAddressAction)(['mac' => $mac->public_id])->toHtml().($this->removeMacAddressAction)(['mac' => $mac->public_id])->toHtml()) : null])->all();
     $custom = \App\Models\AssetField::for('equipment')->orderBy('sort')->orderBy('label')->get()
         ->map(fn ($field) => $row($field->label.($field->archived_at ? ' (archived)' : ''), $field->display($asset->custom[$field->key] ?? null), null, 'custom.'.$field->key))
         ->filter()->values()->all();
@@ -148,15 +151,31 @@
             <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
                 <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">Details</h2>
                 <div class="mt-2 divide-y divide-gray-100 dark:divide-gray-700/60">
-                    @foreach (['What it is' => $details, 'Where it is' => $where, 'Specifications' => $specs, 'Purchase and warranty' => $purchase, 'Your fields' => $custom] as $group => $items)
-                        @continue($items === [])
+                    @foreach (['What it is' => $details, 'Where it is' => $where, 'MAC addresses' => $macRows, 'Specifications' => $specs, 'Purchase and warranty' => $purchase, 'Your fields' => $custom] as $group => $items)
+                        @php($addsMac = $group === 'MAC addresses' && $this->addMacAddressAction->isVisible())
+                        @continue($items === [] && ! $addsMac)
                         <div class="py-4 first:pt-2 last:pb-0">
-                            <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">{{ $group }}</h3>
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">{{ $group }}</h3>
+                                @if ($addsMac)
+                                    {{ $this->addMacAddressAction }}
+                                @endif
+                            </div>
+                            @if ($items === [])
+                                <p class="mt-3 text-sm text-gray-500 dark:text-gray-400">None yet.</p>
+                            @endif
                             <dl class="mt-3 grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
                                 @foreach ($items as $item)
                                     <div class="min-w-0">
                                         <dt class="text-xs text-gray-500 dark:text-gray-400">{{ $item['label'] }}</dt>
-                                        <dd class="mt-0.5 break-words text-[0.9375rem] font-medium text-gray-900 dark:text-gray-50">{{ $item['value'] }}</dd>
+                                        @if ($item['actions'] ?? null)
+                                            <dd class="mt-0.5 flex items-center gap-1 text-[0.9375rem] font-medium text-gray-900 dark:text-gray-50"><span class="min-w-0 break-words">{{ $item['value'] }}</span>{{ $item['actions'] }}</dd>
+                                        @else
+                                            <dd class="mt-0.5 break-words text-[0.9375rem] font-medium text-gray-900 dark:text-gray-50">{{ $item['value'] }}</dd>
+                                        @endif
+                                        @if ($item['detail'] ?? null)
+                                            <dd class="mt-0.5 break-words text-sm text-gray-600 dark:text-gray-300">{{ $item['detail'] }}</dd>
+                                        @endif
                                         @if ($item['origin'])
                                             <dd class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{{ $item['origin'] }}</dd>
                                         @endif

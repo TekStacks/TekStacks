@@ -3,15 +3,16 @@
 namespace App\Assets;
 
 use App\Models\Asset;
+use App\Models\AssetMacAddress;
 use App\Tenancy\OrganizationScope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * What a scan or a typed code finds. Scanners act as keyboards, so the code
  * arrives as typed text. Asset tag first, then serial number, then a Dell
  * express service code turned back into its service tag (the serial), then a
- * MAC address in any format against the stored `mac_address` spec. The
+ * MAC address in any format against every MAC the equipment has. The
  * current organization first, then the rest of the tenant (an MSP scanning a
  * client's laptop from anywhere).
  */
@@ -31,18 +32,19 @@ class AssetLookup
             $searches[] = ['serial_number', $serviceTag];
         }
 
-        if ($mac = MacAddress::normalize($code)) {
-            $searches[] = [DB::raw(MacAddress::storedDigitsSql()), str_replace(':', '', $mac)];
+        if ($digits = MacAddress::digits($code)) {
+            $searches[] = ['id', AssetMacAddress::withoutGlobalScope(OrganizationScope::class)->where('address', $digits)->select('asset_id')];
         }
 
         foreach ($searches as [$column, $value]) {
-            $here = Asset::where($column, $value)->get();
+            $match = fn (Builder $query) => $value instanceof Builder ? $query->whereIn($column, $value) : $query->where($column, $value);
+            $here = $match(Asset::query())->get();
 
             if ($here->isNotEmpty()) {
                 return $here;
             }
 
-            $tenantWide = Asset::withoutGlobalScope(OrganizationScope::class)->where($column, $value)->get();
+            $tenantWide = $match(Asset::withoutGlobalScope(OrganizationScope::class))->get();
 
             if ($tenantWide->isNotEmpty()) {
                 return $tenantWide;

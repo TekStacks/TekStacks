@@ -19,8 +19,8 @@ use InvalidArgumentException;
  * The record types a source can propose, each by its table: its name, the fields rows are matched on in order (from a
  * file, and from other sources when they differ) and those an importer may pick instead, the fields a row may carry with their labels, other headers a file may use for a
  * field, the rules each row is checked against before it becomes an incoming update, the class reading and
- * resolving fields a record does not hold as text, values a new record takes when a row does not give them, the fields only a new record needs (`new`), and what its
- * custom fields apply to (null when it has none). A type whose keys are matched together names them in `keys_label`. A
+ * resolving fields a record does not hold as text, values a new record takes when a row does not give them, the fields only a new record needs (`new`), the
+ * fields several columns of a file may go to, each with a label (`several`), and what its custom fields apply to (null when it has none). A type whose keys are matched together names them in `keys_label`. A
  * source other than a file matches only records holding the row's value for each `sync_same` field it carries (a
  * service's kind), and tells records sharing a key apart by its `sync_ties`: the first of those fields the row carries
  * that some of them hold, then the next, taking the first left that no other row of the sync took, once every row
@@ -37,7 +37,7 @@ final class RecordTypes
     private const LIST = ['keys' => ['name'], 'match' => ['name'], 'fields' => ['name' => 'Name'], 'aliases' => [],
         'rules' => ['name' => ['required', 'string', 'max:60']], 'custom' => null];
 
-    /** @var array<string, array{label: string, keys: list<string>, sync_keys?: list<string>, sync_same?: list<string>, sync_ties?: list<string>, keys_label?: string, match: list<string>, fields: array<string, string>, aliases: array<string, string>, rules: array<string, list<string>>, view?: list<string>, feature?: Feature, values?: class-string<IncomingEquipment|IncomingEmployees|IncomingDeviceModels|IncomingRecords>, joins?: array<string, list<string>>, defaults?: array<string, string>, new?: list<string>, add_only?: bool, secret?: list<string>, ending?: array{0: string, 1: string, 2: string}, custom: ?string}> */
+    /** @var array<string, array{label: string, keys: list<string>, sync_keys?: list<string>, sync_same?: list<string>, sync_ties?: list<string>, keys_label?: string, match: list<string>, fields: array<string, string>, aliases: array<string, string>, rules: array<string, list<string>>, view?: list<string>, feature?: Feature, values?: class-string<IncomingEquipment|IncomingEmployees|IncomingDeviceModels|IncomingRecords>, joins?: array<string, list<string>>, defaults?: array<string, string>, new?: list<string>, several?: list<string>, add_only?: bool, secret?: list<string>, ending?: array{0: string, 1: string, 2: string}, custom: ?string}> */
     private const TYPES = [
         'locations' => [
             'label' => 'Location',
@@ -66,11 +66,12 @@ final class RecordTypes
             'rules' => ['name' => ['nullable', 'string', 'max:255'], 'serial_number' => ['nullable', 'string', 'max:255'],
                 'asset_tag' => ['nullable', 'string', 'max:100'], 'type' => ['nullable', 'string', 'max:60'], 'make' => ['nullable', 'string', 'max:60'],
                 'model' => ['nullable', 'string', 'max:255'], 'status' => ['nullable', 'string', 'max:60'], 'location' => ['nullable', 'string', 'max:120'],
-                'department' => ['nullable', 'string', 'max:120'], 'assigned_to' => ['nullable', 'email', 'max:255'], 'mac_address' => ['nullable', 'regex:/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/'], 'order_number' => ['nullable', 'string', 'max:255'],
+                'department' => ['nullable', 'string', 'max:120'], 'assigned_to' => ['nullable', 'email', 'max:255'], 'mac_address' => ['nullable', 'string'], 'order_number' => ['nullable', 'string', 'max:255'],
                 'notes' => ['nullable', 'string', 'max:65535']],
             'view' => ['assets.view'],
             'values' => IncomingEquipment::class,
             'new' => ['type'],
+            'several' => ['mac_address'],
             'custom' => 'equipment',
         ],
         'employees' => [
@@ -349,7 +350,7 @@ final class RecordTypes
     ];
 
     /**
-     * @return array{label: string, keys: list<string>, sync_keys?: list<string>, sync_same?: list<string>, sync_ties?: list<string>, keys_label?: string, match: list<string>, fields: array<string, string>, aliases: array<string, string>, rules: array<string, list<string>>, view?: list<string>, feature?: Feature, values?: class-string<IncomingEquipment|IncomingEmployees|IncomingDeviceModels|IncomingRecords>, defaults?: array<string, string>, new?: list<string>, add_only?: bool, secret?: list<string>, ending?: array{0: string, 1: string, 2: string}, custom: ?string}
+     * @return array{label: string, keys: list<string>, sync_keys?: list<string>, sync_same?: list<string>, sync_ties?: list<string>, keys_label?: string, match: list<string>, fields: array<string, string>, aliases: array<string, string>, rules: array<string, list<string>>, view?: list<string>, feature?: Feature, values?: class-string<IncomingEquipment|IncomingEmployees|IncomingDeviceModels|IncomingRecords>, defaults?: array<string, string>, new?: list<string>, several?: list<string>, add_only?: bool, secret?: list<string>, ending?: array{0: string, 1: string, 2: string}, custom: ?string}
      *
      * @throws InvalidArgumentException when the record type cannot be imported
      */
@@ -506,6 +507,41 @@ final class RecordTypes
         $values = self::get($type)['values'] ?? null;
 
         return $values !== null && $other !== null && $values::same($field, $one, $other);
+    }
+
+    /** Whether a change to one of the type's fields adds to what the record holds rather than replacing it. */
+    public static function adds(string $type, string $field): bool
+    {
+        return in_array($field, self::get($type)['several'] ?? [], true);
+    }
+
+    /**
+     * What a change to a field that adds() writes on top of the record's value, as phrases that read mid sentence, as its
+     * values class words them, else "adds" the new value.
+     *
+     * @return list<string>
+     */
+    public static function additions(string $type, string $field, ?string $old, ?string $new): array
+    {
+        $values = self::get($type)['values'] ?? null;
+
+        return $values !== null && method_exists($values, 'additions') ? $values::additions($old, $new) : ["adds {$new}"];
+    }
+
+    /** A cell of a column going to a field that takes several, with the column's label, as its values class writes it, else the cell followed by the label in parentheses. */
+    public static function labeled(string $type, string $cell, ?string $label): string
+    {
+        $values = self::get($type)['values'] ?? null;
+
+        return $values !== null && method_exists($values, 'labeled') ? $values::labeled($cell, $label) : $cell.($label === null ? '' : " ({$label})");
+    }
+
+    /** Whether a record's value for a field can be copied over a row's, as its values class says, else always. */
+    public static function copyable(string $type, string $field, string $value): bool
+    {
+        $values = self::get($type)['values'] ?? null;
+
+        return $values === null || ! method_exists($values, 'copyable') || $values::copyable($field, $value);
     }
 
     /**

@@ -302,7 +302,11 @@ class Custody
         return array_values(array_unique(array_filter(array_map(fn ($i) => trim((string) $i), $items), fn ($i) => $i !== '')));
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * The equipment as it is now, its oldest MAC address in its specs as `mac_address`.
+     *
+     * @return array<string, mixed>
+     */
     public static function assetSnapshot(Asset $asset): array
     {
         $asset->loadMissing(['type', 'manufacturer', 'location', 'department', 'statusLabel']);
@@ -321,7 +325,7 @@ class Custody
             'name' => $asset->name,
             'serial_number' => $asset->serial_number,
             'asset_tag' => $asset->asset_tag,
-            'specs' => $asset->specs,
+            'specs' => ($mac = $asset->macAddresses()->first()) === null ? $asset->specs : [...$asset->specs ?? [], 'mac_address' => $mac->formatted()],
             'custom' => $asset->custom,
         ];
     }

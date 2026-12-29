@@ -17,7 +17,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * or found unchanged, and for a full sync of people or services how many it proposed as left or to cancel (`counts`),
  * and each row it refused with why (`refused`, a list of {row, reason}).
  * A queued import also holds its state (queued, running, done or failed), the rows read so far of its total, why it
- * failed, the file it reads until it ends, the field each of the file's columns goes to (`columns`), and the one field
+ * failed, the file it reads until it ends, the field each of the file's columns goes to (`columns`), the label given each column going to a field that takes
+ * several (`labels`, by column position), and the one field
  * rows are matched on when the importer picked one (`match_on`). A spreadsheet import keeps each row it read, with the
  * edits and decisions made on it, until it is completed or discarded; its counts then include rows matching more than
  * one record (`conflict`), and `refused` lists its invalid rows. Completing it is queued (`completing`) and records what
@@ -43,7 +44,7 @@ class ImportBatch extends Model implements OrganizationOptional
 
     protected function casts(): array
     {
-        return ['counts' => 'array', 'refused' => 'array', 'kept' => 'array', 'columns' => 'array', 'results' => 'array'];
+        return ['counts' => 'array', 'refused' => 'array', 'kept' => 'array', 'columns' => 'array', 'labels' => 'array', 'results' => 'array'];
     }
 
     /** Whether completing it applied any row, whether or not the run got as far as recording what it did. */

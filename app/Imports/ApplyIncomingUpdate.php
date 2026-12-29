@@ -251,7 +251,8 @@ final class ApplyIncomingUpdate
                 }
                 $type = RecordTypes::get($update->record_type);
                 if (isset($type['values'])) {
-                    $values = $type['values']::toWrite($values, $record);
+                    $values = $type['values']::toWrite($values, $record, $update->kind === 'undo'
+                        ? RecordTypes::open($update->record_type, array_map(fn (array $field) => $field['applied'] ?? null, $update->values)) : []);
                 }
                 if ($record === null) {
                     $values = [...$type['defaults'] ?? [], ...$values];

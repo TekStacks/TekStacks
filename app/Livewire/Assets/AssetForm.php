@@ -19,6 +19,7 @@ use App\Filament\Action;
 use App\Livewire\Concerns\UsesPhoneHandOff;
 use App\Models\Asset;
 use App\Models\AssetField;
+use App\Models\AssetMacAddress;
 use App\Models\AssetTagRange;
 use App\Models\AssetTagSeries;
 use App\Models\AssetType;
@@ -29,6 +30,7 @@ use App\Models\Employee;
 use App\Models\Location;
 use App\Models\Manufacturer;
 use App\Models\PhoneHandOff;
+use App\Models\Port;
 use App\Models\Rack;
 use App\Models\Room;
 use App\Models\Status;
@@ -44,6 +46,8 @@ use App\Writes\Conflict;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -62,6 +66,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -130,13 +135,14 @@ class AssetForm extends Component implements HasActions, HasSchemas
             ? [...$this->asset->only(self::FIELDS), 'condition' => $this->asset->condition?->value,
                 'purchased_at' => $this->asset->purchased_at?->toDateString(), 'end_of_life_on' => $this->asset->end_of_life_on?->toDateString(),
                 'warranty_expires_at' => $this->asset->warranty_expires_at?->toDateString(),
-                'specs' => $this->asset->specs ?? [], 'identifiers' => $this->asset->identifiers ?? [], 'custom' => $this->asset->custom ?? []]
+                'specs' => $this->asset->specs ?? [], 'identifiers' => $this->asset->identifiers ?? [], 'custom' => $this->asset->custom ?? [],
+                'mac_addresses' => $this->asset->macAddresses()->with('port')->get()->map(fn (AssetMacAddress $mac) => ['id' => $mac->public_id, 'address' => $mac->formatted(), 'label' => $mac->label, 'port' => $mac->port?->number])->all()]
             : [
                 'status_id' => Status::forRole('available')->getKey(),
                 'asset_type_id' => AssetType::whereNull('tenant_id')->where('key', 'laptop')->value('id'),
                 'asset_tag_series_id' => AssetTagSeries::active()->numbered()->where('default_for_user_id', auth()->id())->value('id'),
                 'asset_tag' => request()->query('tag'),   // from a scan that found nothing
-                'specs' => ($mac = MacAddress::normalize(request()->query('mac'))) ? ['mac_address' => $mac] : [],
+                'mac_addresses' => ($mac = MacAddress::normalize(request()->query('mac'))) ? [['id' => null, 'address' => $mac, 'label' => null]] : [],
             ]);
 
         if ($this->asset === null && filled(request()->query('rack')) && auth()->user()->can('network.manage')
@@ -167,8 +173,7 @@ class AssetForm extends Component implements HasActions, HasSchemas
                     Select::make('asset_type_id')->label('Type')->required()->live()
                         ->options(fn () => AssetType::offered($this->asset?->asset_type_id)->orderBy('sort')->orderBy('name')->pluck('name', 'public_id'))->publicIds(AssetType::class)
                         ->afterStateUpdated(function (Set $set, Get $get, ?string $state) {
-                            // A MAC address stays when the new type has one too.
-                            $set('specs', array_filter(array_intersect_key(['mac_address' => $get('specs.mac_address')], TypeSpecs::for($this->typeKey($state))), filled(...)));
+                            $set('specs', []);
                             $this->typePicked = true;
                         })
                         ->createOptionForm($canManageCatalog ? [TextInput::make('name')->required()->maxLength(80)->rule(self::unique(AssetType::class, 'There is already one with that name.'))] : null)
@@ -317,6 +322,14 @@ class AssetForm extends Component implements HasActions, HasSchemas
                             ->publicIds(Cluster::class)->columnSpan(2))
                         ->all()),
 
+                Section::make('MAC addresses')->compact()->schema([
+                    Repeater::make('mac_addresses')->hiddenLabel()->defaultItems(0)->reorderable(false)->columns(self::portOptions($this->asset) === [] ? 2 : 3)->addActionLabel('Add MAC address')
+                        ->schema([
+                            Hidden::make('id'),
+                            ...self::macAddressFields($this->asset, $organizationId),
+                        ]),
+                ]),
+
                 Section::make('Custom fields')->compact()->columns(4)
                     ->visible(fn (Get $get) => $this->customFields($get('asset_type_id'))->isNotEmpty())
                     ->schema(fn (Get $get) => $this->customFields($get('asset_type_id'))
@@ -324,6 +337,53 @@ class AssetForm extends Component implements HasActions, HasSchemas
 
                 Textarea::make('notes')->autofocus(fn () => $this->autofocus === 'notes')->visible($shown('notes'))->rows(2),
             ]);
+    }
+
+    /**
+     * A MAC address, its label and, on equipment with ports, its port, as the form and the equipment page edit them.
+     * The address is formatted on blur.
+     *
+     * @return list<TextInput|Select>
+     */
+    public static function macAddressFields(?Asset $asset, int $organizationId): array
+    {
+        return [
+            TextInput::make('address')->label('MAC address')->required()->placeholder('AA:BB:CC:DD:EE:FF')->live(onBlur: true)
+                ->afterStateUpdated(fn (Set $set, ?string $state) => $set('address', MacAddress::normalize($state) ?? $state))
+                ->helperText(fn (?string $state) => self::macHolder($asset, $state, $organizationId)),
+            TextInput::make('label')->maxLength(60)->placeholder('Wi-Fi, Ethernet, iDRAC'),
+            Select::make('port')->label('Port')->placeholder('None')->options(fn () => self::portOptions($asset))
+                ->visible(fn () => self::portOptions($asset) !== []),
+        ];
+    }
+
+    /**
+     * The equipment's own ports, by number, described or not.
+     *
+     * @return array<int, string>
+     */
+    private static function portOptions(?Asset $asset): array
+    {
+        if ($asset === null) {
+            return [];
+        }
+        $names = $asset->ports()->pluck('name', 'number');
+        $count = max((int) $asset->port_count, (int) $names->keys()->max());
+
+        return $count < 1 ? [] : collect(range(1, $count))->mapWithKeys(fn (int $n) => [$n => Port::numbered($n, $names->get($n))])->all();
+    }
+
+    /**
+     * Under every MAC address: a status region, so screen readers announce the note when it appears, holding a link to
+     * other equipment of the client that has the address.
+     */
+    private static function macHolder(?Asset $asset, ?string $address, int $organizationId): HtmlString
+    {
+        $digits = MacAddress::digits($address);
+        $holder = $digits === null ? null : app(SaveAsset::class)->holder($asset, $organizationId, $digits);
+        $note = $holder === null ? '' : 'Already on <a class="underline" href="'.e(route('assets.show', $holder)).'">'.e($holder->networkName()).'</a>.';
+
+        return new HtmlString('<span role="status">'.$note.'</span>');
     }
 
     /** @return Collection<int, AssetField> */
@@ -535,7 +595,11 @@ class AssetForm extends Component implements HasActions, HasSchemas
             return $this->persist($data, $seriesId);
         } catch (ValidationException $e) {
             // Raised while saving (a used up series, a tag outside its range): put it on the form field it belongs to.
-            throw ValidationException::withMessages(collect($e->errors())->mapWithKeys(fn ($m, $k) => ["data.{$k}" => $m])->all());
+            // A MAC address row is named by its place in the list, and its field by the row's key.
+            $rows = array_keys($this->data['mac_addresses'] ?? []);
+            throw ValidationException::withMessages(collect($e->errors())->mapWithKeys(fn ($m, $k) => [
+                'data.'.preg_replace_callback('/^mac_addresses\.(\d+)\./', fn ($n) => 'mac_addresses.'.($rows[(int) $n[1]] ?? $n[1]).'.', $k) => $m,
+            ])->all());
         }
     }
 

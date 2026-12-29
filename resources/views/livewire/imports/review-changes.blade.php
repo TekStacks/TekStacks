@@ -105,9 +105,15 @@
                                                         <div class="flex flex-wrap items-center gap-2">
                                                             <dt class="w-32 shrink-0 text-gray-500 dark:text-gray-400">{{ $label($field) }}</dt>
                                                             <dd class="flex min-w-0 flex-wrap items-center gap-2">
-                                                                <span class="min-w-0 rounded-sm bg-red-50 px-2 py-0.5 wrap-anywhere text-red-900 dark:bg-red-500/10 dark:text-red-200">{{ $shown($field, $change['old']) ?? 'Blank' }}</span>
-                                                                <span aria-hidden="true">&rarr;</span><span class="sr-only">to</span>
-                                                                <span class="min-w-0 rounded-sm bg-emerald-50 px-2 py-0.5 wrap-anywhere text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200">{{ $shown($field, $change['new']) ?? 'Blank' }}</span>
+                                                                @if (\App\Imports\RecordTypes::adds($batch->record_type, $field))
+                                                                    @foreach (\App\Imports\RecordTypes::additions($batch->record_type, $field, $change['old'], $change['new']) as $addition)
+                                                                        <span class="min-w-0 rounded-sm bg-emerald-50 px-2 py-0.5 wrap-anywhere text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200">{{ ucfirst($addition) }}</span>
+                                                                    @endforeach
+                                                                @else
+                                                                    <span class="min-w-0 rounded-sm bg-red-50 px-2 py-0.5 wrap-anywhere text-red-900 dark:bg-red-500/10 dark:text-red-200">{{ $shown($field, $change['old']) ?? 'Blank' }}</span>
+                                                                    <span aria-hidden="true">&rarr;</span><span class="sr-only">to</span>
+                                                                    <span class="min-w-0 rounded-sm bg-emerald-50 px-2 py-0.5 wrap-anywhere text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200">{{ $shown($field, $change['new']) ?? 'Blank' }}</span>
+                                                                @endif
                                                             </dd>
                                                         </div>
                                                     @endforeach

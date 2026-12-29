@@ -4,6 +4,7 @@ namespace App\Livewire\Network;
 
 use App\Filament\Action;
 use App\Models\Asset;
+use App\Models\AssetMacAddress;
 use App\Models\Circuit;
 use App\Models\Connection;
 use App\Models\Lag;
@@ -319,6 +320,7 @@ class PortMap extends Component implements HasActions, HasSchemas
             'layout' => PortPanel::layout($this->asset, $panel['ports']),
             'canManage' => $this->canManage(),
             'lags' => $this->asset->lags()->with('ports')->get(),
+            'macs' => $this->asset->macAddresses()->whereNotNull('port_id')->with('port')->get()->groupBy(fn (AssetMacAddress $mac) => $mac->port->number),
         ])->title($this->asset->networkName().' ports');
     }
 }

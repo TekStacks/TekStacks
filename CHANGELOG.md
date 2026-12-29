@@ -7,12 +7,16 @@ Changed, Fixed, Removed and Security.
 
 ### Added
 
+- Several MAC addresses on every equipment type, each with a label and, if you like, one of the equipment's ports. Search finds equipment by any of them.
+- A spreadsheet import can send several columns to MAC address, each with its own label. It adds addresses and never replaces one.
+- The API reads and writes an equipment's MAC addresses, and its search accepts one.
 - Lookup history under Resources. DNS report, Whois, Mail check and IP lookup save each lookup for everyone in the company, show one under 30 days old again, and list recent targets. Admins can remove an entry, which is logged. A lookup of your own IP address is never saved.
 - Show all on Whois displays the registry's and the registrar's full replies.
 - An equipment custom field can apply to several equipment types, so one Wi-Fi MAC field covers laptops and desktops and stays off servers and monitors. Existing fields keep their type.
 
 ### Changed
 
+- The single MAC address field is now the MAC address list. A value that is not a MAC address, or that other equipment of the same client already holds, moves to the equipment's notes.
 - Breaking: in the v1 API a custom field has `types`, a list of equipment types, in place of `type`, on reads and on add and edit. Clients that read or send `type` need updating.
 
 ### Fixed

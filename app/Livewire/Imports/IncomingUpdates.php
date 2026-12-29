@@ -668,7 +668,7 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
             ->modalSubmitActionLabel('Import')
             ->modalSubmitAction(fn ($action) => $action->disabled(fn () => $this->problem((array) ($map->getRawData()['columns'] ?? [])) !== null))
             ->modalWidth(Width::FiveExtraLarge)
-            ->fillForm(fn () => ['columns' => ImportSpreadsheet::guess($this->recordType, $this->headers()), 'show' => 'all'])
+            ->fillForm(fn () => ['columns' => ImportSpreadsheet::guess($this->recordType, $this->headers()), 'labels' => ImportSpreadsheet::labels($this->recordType, $this->headers()), 'show' => 'all'])
             ->schema(fn () => [
                 SchemaView::make('livewire.imports.mapping.steps')->viewData(fn () => [
                     'file' => $this->upload?->getClientOriginalName(), 'rows' => $this->upload === null ? 0 : SpreadsheetRows::count($this->upload->getRealPath()),
@@ -722,6 +722,11 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
                                 })
                                 ->options([self::SKIP => 'Leave out', ...$this->fieldOptions()])
                                 ->placeholder('Pick a field'),
+                            // A field several columns go to gives each column's values its own label.
+                            TextInput::make("labels.{$i}")->label(fn (Get $get) => $this->labelOf((string) $get("columns.{$i}"), $header, $i))->hiddenLabel()
+                                ->extraInputAttributes(fn (Get $get) => ['aria-label' => $this->labelOf((string) $get("columns.{$i}"), $header, $i)])
+                                ->prefix('Label')->placeholder('Label, such as Wi-Fi')->maxLength(60)->dehydratedWhenHidden()
+                                ->visible(fn (Get $get) => in_array($get("columns.{$i}"), RecordTypes::get($this->recordType)['several'] ?? [], true)),
                         ]))->all(),
                     SchemaView::make('livewire.imports.mapping.empty')
                         ->visible(fn (Get $get) => ! collect(array_keys($this->headers()))->contains(fn (int $i) => $this->shown($get, $i)))
@@ -740,7 +745,7 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
                         $mappings->save(auth()->user(), $this->recordType, $data['save_as'], $headers, $columns);
                         $this->dispatch('import-mapping-saved');
                     }
-                    $import(auth()->user(), $this->recordType, $this->upload->getRealPath(), $columns, $this->matchOn);
+                    $import(auth()->user(), $this->recordType, $this->upload->getRealPath(), $columns, $this->matchOn, (array) ($data['labels'] ?? []));
                 } catch (ValidationException $e) {
                     Notification::make()->title(collect($e->errors())->flatten()->first())->danger()->send();
                     // The modal stays open to correct the mapping.
@@ -751,6 +756,12 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
                 $this->dispatch('incoming-updates-received');
                 Notification::make()->title('Import started')->body('Its progress shows above the list. You can leave this page while it runs; how it ended shows here when you come back.')->success()->send();
             });
+    }
+
+    /** The name of a column's label input: the field it goes to and the column's header ("MAC address label for Wi-Fi MAC"). */
+    private function labelOf(string $field, string $header, int $i): string
+    {
+        return (RecordTypes::fields($this->recordType)[$field] ?? 'Column').' label for '.self::header($header, $i);
     }
 
     /** @return array<string, array<string, string>> the company's saved mappings and the ready-made ones for the record type being imported, by name, with Hudu's shown as coming soon */
@@ -814,7 +825,7 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
 
     /**
      * Each column's status: auto (mapped as suggested), mapped (by the person), unmapped, skipped (left out by the
-     * person) or duplicated (sent to a field another column also goes to).
+     * person) or duplicated (sent to a field that takes one column, which another column also goes to).
      *
      * @param  array<int, ?string>  $columns  the field each column goes to, or SKIP
      * @return list<string>
@@ -823,12 +834,13 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
     {
         return $this->statuses[serialize([$columns, $mapping])] ??= (function () use ($columns, $mapping) {
             $suggested = $this->suggested($mapping);
-            $counts = array_count_values(array_filter($columns, fn ($field) => is_string($field) && $field !== '' && $field !== self::SKIP));
+            $several = RecordTypes::get($this->recordType)['several'] ?? [];
+            $counts = array_count_values(array_filter($columns, fn ($field) => is_string($field) && $field !== '' && $field !== self::SKIP && ! in_array($field, $several, true)));
 
             return array_map(fn (int $i) => match (true) {
                 ($columns[$i] ?? null) === self::SKIP => 'skipped',
                 blank($columns[$i] ?? null) => 'unmapped',
-                $counts[$columns[$i]] > 1 => 'duplicated',
+                ($counts[$columns[$i]] ?? 0) > 1 => 'duplicated',
                 $columns[$i] === ($suggested[$i] ?? null) => 'auto',
                 default => 'mapped',
             }, array_keys($this->headers()));

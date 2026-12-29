@@ -164,7 +164,7 @@ class ReviewImport extends Component implements HasActions, HasSchemas
                 return;
             }
             $current = RecordTypes::current($type, $record, $field, RecordTypes::checkboxes($type));
-            if ($current !== null) {
+            if ($current !== null && RecordTypes::copyable($type, $field, $current)) {
                 $review->edit(auth()->user(), $found, $field, $current);
             }
         }, $row);
@@ -491,7 +491,8 @@ class ReviewImport extends Component implements HasActions, HasSchemas
     }
 
     /**
-     * The keys of the type the row and the record hold the same value for, in any letter case: what matched them.
+     * The keys of the type the row and the record hold the same value for, in any letter case or the way the type's values
+     * class compares them: what matched them.
      *
      * @param  list<string>  $keys
      * @param  list<string>  $checkboxes
@@ -501,8 +502,14 @@ class ReviewImport extends Component implements HasActions, HasSchemas
     {
         $values = $row->effective();
 
-        return array_values(array_filter($keys, fn (string $key) => isset($values[$key])
-            && mb_strtolower($values[$key]) === mb_strtolower((string) RecordTypes::current($type, $record, $key, $checkboxes))));
+        return array_values(array_filter($keys, function (string $key) use ($type, $record, $values, $checkboxes) {
+            if (! isset($values[$key])) {
+                return false;
+            }
+            $current = RecordTypes::current($type, $record, $key, $checkboxes);
+
+            return mb_strtolower($values[$key]) === mb_strtolower((string) $current) || RecordTypes::same($type, $key, $current, $values[$key]);
+        }));
     }
 
     public function render(): View
@@ -543,6 +550,8 @@ class ReviewImport extends Component implements HasActions, HasSchemas
             'secret' => fn (string $field) => RecordTypes::isSecret($type, $field),
             'effective' => fn (ImportRow $row) => RecordTypes::open($type, $row->effective()),
             'current' => fn (?Model $record, string $field) => $record === null ? null : RecordTypes::current($type, $record, $field, $checkboxes),
+            'same' => fn (string $field, string $current, string $imported) => RecordTypes::same($type, $field, $current, $imported),
+            'canCopy' => fn (string $field, string $current) => RecordTypes::copyable($type, $field, $current),
             'matchedOn' => fn (ImportRow $row, Model $record) => self::matchedOn($type, $row, $record, $matchKeys, $checkboxes),
             'recordOf' => fn (?int $id) => $id === null ? null : ($records[$id] ?? null),
             // The records listed to pick from, by their place among the row's matches: several, or the ones a row created as new set aside.

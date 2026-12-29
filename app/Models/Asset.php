@@ -366,6 +366,12 @@ class Asset extends Model
         return trim(implode(' ', array_filter([$this->asset_tag, $this->name ?: $this->model]))) ?: 'Equipment';
     }
 
+    /** @return HasMany<AssetMacAddress, $this> Its MAC addresses, oldest first. */
+    public function macAddresses(): HasMany
+    {
+        return $this->hasMany(AssetMacAddress::class)->withoutGlobalScope(OrganizationScope::class)->orderBy('id');
+    }
+
     /** @return HasMany<Port, $this> Ports someone described; the rest exist only as numbers up to port_count. */
     public function ports(): HasMany
     {

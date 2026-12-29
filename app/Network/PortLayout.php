@@ -3,14 +3,16 @@
 namespace App\Network;
 
 use App\Models\Asset;
+use App\Models\AssetMacAddress;
 use App\Models\Port;
+use App\Tenancy\OrganizationScope;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
  * Lays out a device's ports from runs of the same type, speed and PoE (24 RJ45 at 1G with PoE+, then 4 SFP+): the port
  * map's Set up ports and a device catalog entry both use it. A plain gigabit RJ45 port needs no row; ports past the end
- * that nobody described are removed, described ones stay.
+ * that nobody described and no MAC address is tied to are removed; the rest stay.
  */
 class PortLayout
 {
@@ -39,7 +41,8 @@ class PortLayout
                 }
                 $port->fill($fields)->save();
             }
-            $asset->ports()->where('number', '>', $count)->whereNull('name')->whereNull('note')->whereNull('mode')->whereNull('native_vlan_id')->whereNull('lag_id')->get()->each->delete();
+            $asset->ports()->where('number', '>', $count)->whereNull('name')->whereNull('note')->whereNull('mode')->whereNull('native_vlan_id')->whereNull('lag_id')
+                ->whereNotIn('id', AssetMacAddress::withoutGlobalScope(OrganizationScope::class)->whereNotNull('port_id')->select('port_id'))->get()->each->delete();
         });
 
         return $count;

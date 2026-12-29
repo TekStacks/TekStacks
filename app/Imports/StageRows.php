@@ -170,8 +170,11 @@ final class StageRows
         }
         if ($record !== null && count($candidates) > 1) {
             foreach (array_diff(array_intersect($keys, array_keys($changes)), $typed) as $key) {
-                $others = array_filter($candidates, fn (Model $other) => ! $other->is($record)
-                    && mb_strtolower((string) RecordTypes::current($recordType, $other, $key, [])) === mb_strtolower($values[$key]));
+                $others = array_filter($candidates, function (Model $other) use ($record, $recordType, $key, $values) {
+                    $current = RecordTypes::current($recordType, $other, $key, []);
+
+                    return ! $other->is($record) && (mb_strtolower((string) $current) === mb_strtolower($values[$key]) || RecordTypes::same($recordType, $key, $current, $values[$key]));
+                });
                 if ($others !== []) {
                     unset($changes[$key]);
                 }

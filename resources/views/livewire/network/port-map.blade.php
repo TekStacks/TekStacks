@@ -64,7 +64,11 @@
                         @foreach ($ports as $p)
                             @continue(! $p['connection'] && ! $p['rear'] && ! $p['port'])
                             <tr>
-                                <td class="py-1.5 pr-3 font-medium">{{ $p['number'] }}{{ $p['port']?->name ? ' · '.$p['port']->name : '' }}@if ($p['port']?->is_uplink) <span class="text-xs text-sky-600">uplink</span>@endif</td>
+                                <td class="py-1.5 pr-3 font-medium">{{ $p['number'] }}{{ $p['port']?->name ? ' · '.$p['port']->name : '' }}@if ($p['port']?->is_uplink) <span class="text-xs text-sky-600">uplink</span>@endif
+                                    @foreach ($macs->get($p['number'], []) as $mac)
+                                        <div class="text-xs font-normal text-gray-500 dark:text-gray-400">{{ $mac->formatted() }}{{ $mac->label ? ' '.$mac->label : '' }}</div>
+                                    @endforeach
+                                </td>
                                 <td class="pr-3 text-gray-600 dark:text-gray-400">{{ collect([\App\Models\Port::KINDS[$p['port']?->kind ?? 'rj45'] ?? null, $p['port']?->effectiveSpeed(), \App\Models\Port::POE[$p['port']?->poe] ?? null, \App\Models\Port::TECHNOLOGIES[$p['port']?->technology] ?? null])->filter()->join(' · ') }}</td>
                                 <td class="pr-3 text-gray-600 dark:text-gray-400">{{ $p['port']?->vlanSummary() }}@if ($p['mismatch'])<div class="text-xs font-medium text-red-600 dark:text-red-400">{{ $p['mismatch'] }}</div>@endif</td>
                                 <td class="pr-3 text-gray-600 dark:text-gray-400">{{ $p['port']?->lag?->name }}</td>

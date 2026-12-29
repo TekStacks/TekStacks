@@ -88,6 +88,12 @@ class Port extends Model
         return $this->belongsTo(Asset::class)->withoutGlobalScopes([TenantScope::class, OrganizationScope::class]);
     }
 
+    /** "Port 2", or "Port 2 · NIC 2" when it has a name. */
+    public static function numbered(int $number, ?string $name): string
+    {
+        return 'Port '.$number.(filled($name) ? ' · '.$name : '');
+    }
+
     /** What the port is called: its name, or its number. */
     public function label(): string
     {

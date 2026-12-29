@@ -10,6 +10,7 @@ use App\Assets\CustomFields;
 use App\Assets\DisposalMethod;
 use App\Assets\DisposeAsset;
 use App\Assets\FieldKind;
+use App\Assets\MacAddress;
 use App\Assets\TagAllocator;
 use App\Branding\CompanyLogo;
 use App\Catalog\ModelMatch;
@@ -28,6 +29,7 @@ use App\Links\Links;
 use App\Models\Accessory;
 use App\Models\Asset;
 use App\Models\AssetField;
+use App\Models\AssetMacAddress;
 use App\Models\AssetShareCode;
 use App\Models\AssetTagSeries;
 use App\Models\AssetType;
@@ -2095,6 +2097,8 @@ MD;
 
             $this->on(min($bought, $orgSince));
             $specs = $this->specs($typeKey, $makeName, $defaults, $row);
+            $mac = $specs['mac_address'] ?? null;
+            unset($specs['mac_address']);
             $asset = new Asset([
                 'asset_type_id' => $this->types[$typeKey]->getKey(), 'manufacturer_id' => $make->getKey(), 'model' => $model, 'name' => $name,
                 'serial_number' => $this->serial($makeName, $typeKey, $productKey), 'location_id' => ($locationId = Location::where('name', $location)->value('id')), 'room_id' => $room && $locationId ? Room::firstOrCreate(['location_id' => $locationId, 'name' => $room])->getKey() : null,
@@ -2114,6 +2118,10 @@ MD;
                 'power_watts' => $extra['watts'] ?? null, 'power_capacity_w' => $extra['capacity'] ?? null,
             ]));
             $asset->save();
+            if ($mac !== null) {
+                (new AssetMacAddress)->forceFill(['asset_id' => $asset->getKey(), 'organization_id' => $asset->organization_id, 'address' => MacAddress::digits($mac),
+                    'label' => in_array($typeKey, ['laptop', 'desktop'], true) ? 'Ethernet' : null])->save();
+            }
             $this->assets[$key] = $asset;
             if (isset($row['ip'])) {
                 $this->ips[$key] = $row['ip'];

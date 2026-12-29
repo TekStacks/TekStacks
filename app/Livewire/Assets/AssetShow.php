@@ -3,22 +3,28 @@
 namespace App\Livewire\Assets;
 
 use App\Assets\AssetCondition;
+use App\Assets\MacAddress;
 use App\Assets\SaveAsset;
 use App\Assets\TypeSpecs;
 use App\Audit\Activity;
 use App\Audit\Changes;
+use App\Features\Feature;
 use App\Filament\Action;
 use App\Labels\PrintLabels;
 use App\Labels\StatusTag;
 use App\Livewire\Dashboard\Tasks;
 use App\Models\Asset;
 use App\Models\AssetField;
+use App\Models\AssetMacAddress;
 use App\Models\AssetTagSeries;
 use App\Models\FieldOrigin;
+use App\Models\Port;
 use App\Models\Tenant;
+use App\Network\PortPanel;
 use App\Slots\Slot;
 use App\Slots\SlotRegistry;
 use App\Tasks\Tasks as TaskWrites;
+use App\Tenancy\OrganizationScope;
 use App\Tenancy\Tenancy;
 use Carbon\CarbonInterface;
 use Filament\Actions\Concerns\InteractsWithActions;
@@ -29,6 +35,8 @@ use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
+use Illuminate\Support\HtmlString;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 
@@ -110,6 +118,91 @@ class AssetShow extends Component implements HasActions, HasSchemas
             });
     }
 
+    public function addMacAddressAction(): Action
+    {
+        return Action::make('addMacAddress')->label('Add MAC address')->link()->size('sm')
+            ->visible(fn () => auth()->user()->can('update', $this->asset))
+            ->modalHeading('Add a MAC address')
+            ->schema(fn () => AssetForm::macAddressFields($this->asset, $this->asset->organization_id))
+            ->modalSubmitActionLabel('Add')
+            ->action(fn (array $data) => $this->saveMacAddresses([...$this->heldMacAddresses(), $this->macRow(null, $data)], 'MAC address added'));
+    }
+
+    public function editMacAddressAction(): Action
+    {
+        return Action::make('editMacAddress')->label('Edit MAC address')->iconButton()->icon('heroicon-o-pencil-square')->tooltip('Edit')->color('gray')->size('sm')
+            ->visible(fn () => auth()->user()->can('update', $this->asset))
+            ->modalHeading('Change the MAC address')
+            ->schema(fn () => AssetForm::macAddressFields($this->asset, $this->asset->organization_id))
+            ->fillForm(fn (array $arguments) => ($mac = $this->macAddress($arguments)) ? ['address' => $mac->formatted(), 'label' => $mac->label, 'port' => $mac->port?->number] : [])
+            ->modalSubmitActionLabel('Save')
+            ->action(function (array $data, array $arguments) {
+                if (($mac = $this->macAddress($arguments)) === null) {
+                    return;
+                }
+                $this->saveMacAddresses(array_map(fn (array $row) => $row['id'] === $mac->public_id ? $this->macRow($mac->public_id, $data) : $row, $this->heldMacAddresses()), 'MAC address saved');
+            });
+    }
+
+    public function removeMacAddressAction(): Action
+    {
+        return Action::make('removeMacAddress')->label('Remove MAC address')->iconButton()->icon('heroicon-o-trash')->tooltip('Remove')->color('danger')->outlined()->size('sm')
+            ->visible(fn () => auth()->user()->can('update', $this->asset))
+            ->requiresConfirmation()
+            ->modalHeading(fn (array $arguments) => 'Remove '.($this->macAddress($arguments)?->formatted() ?? 'this MAC address').'?')
+            ->modalDescription('Lookups and imports stop finding this equipment by it.')
+            ->modalSubmitActionLabel('Remove')
+            ->action(function (array $arguments) {
+                if (($mac = $this->macAddress($arguments)) === null) {
+                    return;
+                }
+                $this->saveMacAddresses(array_values(array_filter($this->heldMacAddresses(), fn (array $row) => $row['id'] !== $mac->public_id)), 'MAC address removed');
+            });
+    }
+
+    /** The equipment's own MAC address an action names, or null for one it does not hold. */
+    private function macAddress(array $arguments): ?AssetMacAddress
+    {
+        return $this->asset->macAddresses()->where('public_id', (string) ($arguments['mac'] ?? ''))->first();
+    }
+
+    /**
+     * The equipment's MAC addresses as the write class takes them.
+     *
+     * @return list<array{id: ?string, address: string, label: ?string}>
+     */
+    private function heldMacAddresses(): array
+    {
+        return $this->asset->macAddresses()->get()
+            ->map(fn (AssetMacAddress $mac) => ['id' => $mac->public_id, 'address' => $mac->address, 'label' => $mac->label])->all();
+    }
+
+    /** @return array{id: ?string, address: ?string, label: ?string, port?: mixed} the port only when the modal offered one */
+    private function macRow(?string $id, array $data): array
+    {
+        return ['id' => $id, 'address' => $data['address'] ?? null, 'label' => $data['label'] ?? null, ...(array_key_exists('port', $data) ? ['port' => $data['port']] : [])];
+    }
+
+    /**
+     * Saves the whole list through the write class. A refusal shows under the modal's field.
+     *
+     * @param  list<array{id: ?string, address: ?string, label: ?string}>  $rows
+     */
+    private function saveMacAddresses(array $rows, string $done): void
+    {
+        try {
+            app(SaveAsset::class)(auth()->user(), $this->asset, ['mac_addresses' => $rows]);
+        } catch (ValidationException $e) {
+            throw ValidationException::withMessages(collect($e->errors())
+                ->groupBy(fn (array $messages, string $key) => 'mountedActions.0.data.'.match (true) {
+                    str_ends_with($key, '.label') => 'label', str_ends_with($key, '.port') => 'port', default => 'address'
+                }, preserveKeys: true)
+                ->map(fn (Collection $messages) => $messages->flatten()->unique()->values()->all())->all());
+        }
+        $this->asset->refresh();
+        Notification::make()->title($done)->success()->send();
+    }
+
     public function addTaskAction(): Action
     {
         return Action::make('addTask')->label('Add task')->color('gray')
@@ -173,7 +266,79 @@ class AssetShow extends Component implements HasActions, HasSchemas
             'by' => $this->asset->custody()->first()?->endedBy?->name,
         ]]) : collect();
 
-        return $custody->concat($audit)->concat($vault)->concat($disposal)->sortByDesc('at')->values();
+        return $custody->concat($audit)->concat($this->macHistory())->concat($vault)->concat($disposal)->sortByDesc('at')->values();
+    }
+
+    /**
+     * Each MAC address added, changed or removed, as a line of its own.
+     *
+     * @return Collection<int, array{at: CarbonInterface, kind: string, title: string, detail: null, lines: list<string>, by: ?string}>
+     */
+    private function macHistory(): Collection
+    {
+        $type = (new AssetMacAddress)->getMorphClass();
+        $ids = Activity::where('subject_type', $type)->where('event', 'created')->where('properties->attributes->asset_id', $this->asset->getKey())->pluck('subject_id');
+        $addresses = [];
+        $show = fn (?string $digits) => $digits === null ? 'empty' : MacAddress::format($digits);
+        $ports = Port::where('asset_id', $this->asset->getKey())->get()->keyBy('id');
+        $port = fn (mixed $id) => $id === null ? 'none' : (($p = $ports->get($id)) ? Port::numbered($p->number, $p->name) : 'a removed port');
+
+        return Activity::where('subject_type', $type)->whereIn('subject_id', $ids)->with('causer')->orderBy('id')->get()
+            ->map(function (Activity $entry) use (&$addresses, $show, $port) {
+                $new = (array) ($entry->properties['attributes'] ?? []);
+                $old = (array) ($entry->properties['old'] ?? []);
+                $was = $addresses[$entry->subject_id] ?? $old['address'] ?? null;
+                $now = $addresses[$entry->subject_id] = $new['address'] ?? $was;
+                $lines = match ($entry->event) {
+                    'created' => ['MAC address '.$show($now).' added'.(filled($new['label'] ?? null) ? ', '.$new['label'] : '').(filled($new['port_id'] ?? null) ? ', on '.$port($new['port_id']) : '')],
+                    'deleted' => ['MAC address '.$show($was).' removed'],
+                    default => array_values(array_filter([
+                        array_key_exists('address', $new) ? 'MAC address '.$show($old['address'] ?? null).' changed to '.$show($now) : null,
+                        array_key_exists('label', $new) ? 'MAC address '.$show($now).' label: '.($old['label'] ?? null ?: 'empty').' to '.($new['label'] ?: 'empty') : null,
+                        array_key_exists('port_id', $new) ? 'MAC address '.$show($now).' port: '.$port($old['port_id'] ?? null).' to '.$port($new['port_id']) : null,
+                    ])),
+                };
+
+                return ['at' => $entry->created_at, 'kind' => 'audit', 'title' => 'Changed', 'detail' => null, 'lines' => $lines, 'by' => $entry->causer?->name];
+            })
+            ->filter(fn (array $row) => $row['lines'] !== []);
+    }
+
+    /**
+     * Each MAC address tied to a port, keyed by its public id: the port, and, when the network pages are open to the
+     * person, the far end of the port's cable, linked to that equipment's ports.
+     *
+     * @param  Collection<int, AssetMacAddress>  $macs
+     * @return array<string, HtmlString>
+     */
+    private function macPorts(Collection $macs): array
+    {
+        $tied = $macs->filter(fn (AssetMacAddress $mac) => $mac->port !== null);
+        if ($tied->isEmpty()) {
+            return [];
+        }
+        $network = app(Tenancy::class)->tenant()->hasFeature(Feature::Network) && auth()->user()->can('network.view');
+        $ports = $network ? PortPanel::for($this->asset)['ports'] : [];
+
+        return $tied->mapWithKeys(function (AssetMacAddress $mac) use ($ports) {
+            $entry = $ports[$mac->port->number] ?? [];
+            $far = match (true) {
+                ($entry['far'] ?? null) !== null => '<a class="underline" href="'.e(route('network.ports', $entry['far'])).'">'.e($entry['label']).'</a>',
+                filled($entry['label'] ?? null) => e($entry['label']),
+                default => null,
+            };
+
+            return [$mac->public_id => new HtmlString(e(Port::numbered($mac->port->number, $mac->port->name)).($far === null ? '' : ', cabled to '.$far))];
+        })->all();
+    }
+
+    /** The MAC address a source wrote to the equipment, as stored digits, for the page to say where it came from. */
+    private function importedMac(): ?string
+    {
+        $fields = FieldOrigin::query()->withoutGlobalScope(OrganizationScope::class)->where('record_type', 'assets')->where('record_id', $this->asset->getKey())
+            ->where('organization_id', $this->asset->organization_id)->value('fields');
+
+        return MacAddress::digits($fields['mac_address']['value'] ?? null);
     }
 
     /**
@@ -253,6 +418,9 @@ class AssetShow extends Component implements HasActions, HasSchemas
         return view('livewire.assets.show', [
             'timeline' => $this->timeline(),
             'origins' => FieldOrigin::of('assets', $this->asset),
+            'macs' => $macs = $this->asset->macAddresses()->with('port')->get(),
+            'macPorts' => $this->macPorts($macs),
+            'importedMac' => $this->importedMac(),
             'sections' => app(SlotRegistry::class)->sections([Slot::AssetPage], auth()->user(), app(Tenancy::class)->tenant()),
         ])
             ->title($this->asset->asset_tag ?: ($this->asset->model ?: 'Equipment'));

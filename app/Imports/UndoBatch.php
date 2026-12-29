@@ -215,10 +215,16 @@ final class UndoBatch
         $checkboxes = RecordTypes::checkboxes($type);
         $old = RecordTypes::open($type, array_map(fn (array $field) => $field['old'], $update->values));
         $new = RecordTypes::open($type, array_map(fn (array $field) => $field['new'], $update->values));
+        $class = RecordTypes::get($type)['values'] ?? null;
         $values = [];
         foreach ($update->values as $field => $value) {
             $now = RecordTypes::current($type, $record, $field, $checkboxes);
-            if (! RecordTypes::same($type, $field, $now, $old[$field])) {
+            if ($class !== null && method_exists($class, 'undone')) {
+                $back = $class::undone($field, $now, $old[$field], $new[$field]);
+                if ($back !== $now) {
+                    $values[$field] = ['old' => $now, 'new' => $back, 'applied' => $new[$field]];
+                }
+            } elseif (! RecordTypes::same($type, $field, $now, $old[$field])) {
                 $values[$field] = ['old' => $now, 'new' => $old[$field], 'applied' => $new[$field]];
             }
         }

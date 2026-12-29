@@ -55,10 +55,13 @@ class ImportMapping extends Model
 
         $columns = array_fill(0, count($headers), null);
         $taken = [];
+        $several = RecordTypes::get($this->record_type)['several'] ?? [];
         foreach ($known as $i => $field) {
             if ($field !== null && isset($fields[$field]) && ! isset($taken[$field])) {
                 $columns[$i] = $field;
-                $taken[$field] = true;
+                if (! in_array($field, $several, true)) {
+                    $taken[$field] = true;
+                }
             }
         }
         $guessed = ImportSpreadsheet::guess($this->record_type, array_map(fn (int $i) => array_key_exists($i, $known) ? '' : $headers[$i], array_keys($headers)));

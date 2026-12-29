@@ -254,7 +254,8 @@ final class CompleteImport
     }
 
     /**
-     * Keeps a refused row as one to fix, with why, marking the field the refusal names.
+     * Keeps a refused row as one to fix, with why, marking the field the refusal names, or the one its values class says
+     * a key of the write class is about.
      *
      * @return array{row: int, reason: string}
      */
@@ -262,6 +263,12 @@ final class CompleteImport
     {
         $errors = $e instanceof ValidationException ? array_map(fn (array $messages) => $messages[0], $e->errors()) : [];
         $reason = $errors === [] ? $e->getMessage() : reset($errors);
+        $values = RecordTypes::get($type)['values'] ?? null;
+        if ($values !== null && method_exists($values, 'fieldOfError')) {
+            foreach ($errors as $key => $message) {
+                $errors[$values::fieldOfError($key) ?? $key] ??= $message;
+            }
+        }
         $row->forceFill(['status' => 'invalid', 'reason' => $reason, 'errors' => array_intersect_key($errors, RecordTypes::fields($type))])->save();
 
         return ['row' => $row->row, 'reason' => $reason];
