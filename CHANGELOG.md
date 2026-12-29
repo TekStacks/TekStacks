@@ -5,6 +5,8 @@ Changed, Fixed, Removed and Security.
 
 ## Unreleased
 
+## v1.33.0 (2026-12-28)
+
 ### Added
 
 - Several MAC addresses on every equipment type, each with a label and, if you like, one of the equipment's ports. Search finds equipment by any of them.
