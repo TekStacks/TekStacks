@@ -66,8 +66,10 @@ class SmtpCheck
                 default => "Could not connect to {$seen}.",
             };
             CheckService::log('Mail check failed', $e, ['asked' => $domain, 'check' => "SMTP on {$host}", 'address' => $address]);
+            // A refusal is the server's answer; anything else means it was not reached.
+            $refused = stripos($cause, 'refused') !== false || str_contains($cause, '(111)');
 
-            return [MailReport::check('fail', "SMTP on {$host}", $words)];
+            return [MailReport::check('fail', "SMTP on {$host}", $words) + ($refused ? [] : ['unanswered' => true])];
         }
 
         try {
@@ -85,7 +87,7 @@ class SmtpCheck
         $ms = (int) round((hrtime(true) - $started) / 1e6);
 
         if ($banner === null) {
-            return [MailReport::check('fail', $title, "{$address} accepted the connection on port 25 but sent no greeting in time.")];
+            return [MailReport::check('fail', $title, "{$address} accepted the connection on port 25 but sent no greeting in time.") + ['unanswered' => true]];
         }
         if ($banner->code !== 220) {
             return [MailReport::check('fail', $title, "{$address} answered on port 25 with {$banner->code} instead of a 220 greeting, so it is not accepting mail.", $banner->raw())];
@@ -96,7 +98,8 @@ class SmtpCheck
         if ($ehlo === null || $ehlo->code !== 250) {
             $this->quit($session);
 
-            return [MailReport::check('fail', $title, "{$address} greeted but did not accept EHLO.", array_merge($banner->raw(), $ehlo?->raw() ?? []))];
+            return [MailReport::check('fail', $title, "{$address} greeted but did not accept EHLO.", array_merge($banner->raw(), $ehlo?->raw() ?? []))
+                + ($ehlo === null ? ['unanswered' => true] : [])];
         }
 
         $checks = [MailReport::check('pass', $title, "{$address} answered on port 25 in {$ms} ms.", $banner->raw())];
@@ -112,7 +115,8 @@ class SmtpCheck
         $ready = $session->read();
         if ($ready === null || $ready->code !== 220) {
             $this->quit($session);
-            $checks[] = MailReport::check('fail', $tls, "{$host} offers STARTTLS but refused to start it.", $ready?->raw() ?? []);
+            $checks[] = MailReport::check('fail', $tls, "{$host} offers STARTTLS but refused to start it.", $ready?->raw() ?? [])
+                + ($ready === null ? ['unanswered' => true] : []);
 
             return $checks;
         }

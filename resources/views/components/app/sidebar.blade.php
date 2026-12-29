@@ -60,6 +60,7 @@
         ['label' => 'Whois', 'icon' => 'heroicon-o-identification', 'href' => route('resources.whois'), 'active' => request()->routeIs('resources.whois'), 'position' => 30],
         ['label' => 'Mail check', 'icon' => 'heroicon-o-envelope', 'href' => route('resources.mail-check'), 'active' => request()->routeIs('resources.mail-check'), 'position' => 40],
         ['label' => 'IP lookup', 'icon' => 'heroicon-o-map-pin', 'href' => route('resources.ip-lookup'), 'active' => request()->routeIs('resources.ip-lookup'), 'position' => 50],
+        ['label' => 'Lookup history', 'icon' => 'heroicon-o-clock', 'href' => route('resources.history'), 'active' => request()->routeIs('resources.history'), 'position' => 55],
     ])
         ->concat(($registered['Resources'] ?? collect())->map(fn ($item) => [
             'label' => $item->label, 'icon' => $item->icon, 'href' => $item->href(), 'active' => $item->isActive(),

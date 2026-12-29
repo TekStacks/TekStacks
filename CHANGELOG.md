@@ -7,6 +7,8 @@ Changed, Fixed, Removed and Security.
 
 ### Added
 
+- Lookup history under Resources. DNS report, Whois, Mail check and IP lookup save each lookup for everyone in the company, show one under 30 days old again, and list recent targets. Admins can remove an entry, which is logged. A lookup of your own IP address is never saved.
+- Show all on Whois displays the registry's and the registrar's full replies.
 - An equipment custom field can apply to several equipment types, so one Wi-Fi MAC field covers laptops and desktops and stays off servers and monitors. Existing fields keep their type.
 
 ### Changed

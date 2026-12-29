@@ -11,7 +11,7 @@ use Iodev\Whois\Modules\Tld\TldServer;
 
 /**
  * Port 43 WHOIS, for extensions whose registry has no RDAP. The registry is asked first, then the registrar it refers to
- * when the registry's answer has no expiry.
+ * when the registry's answer has no expiry, or always when asked for everything.
  */
 class WhoisClient
 {
@@ -21,15 +21,17 @@ class WhoisClient
     public function __construct(private readonly ILoader $loader, private readonly PublicHost $hosts) {}
 
     /**
-     * @return array<string, mixed>|false|null expires, registered and updated as timestamps or null, registrar, and
-     *                                         statuses and nameservers as lists; false when the registry holds no such
-     *                                         domain; null when no WHOIS server is known for the extension
+     * @param  bool  $all  ask the registrar the registry refers to even when the registry's answer has the expiry
+     * @return array<string, mixed>|false|null expires, registered and updated as timestamps or null, registrar,
+     *                                         statuses and nameservers as lists, whether the registrar could not be
+     *                                         asked, and each reply with who sent it and from which server; false when the registry holds no such domain; null when no WHOIS
+     *                                         server is known for the extension
      *
      * @throws RefusedHost when the registry's WHOIS server is not one a lookup may connect to
      * @throws UnreadableWhois when its answer names no domain and does not say the domain is missing
      * @throws ConnectionException|WhoisException when it cannot be asked
      */
-    public function lookup(string $domain): array|false|null
+    public function lookup(string $domain, bool $all = false): array|false|null
     {
         $module = Factory::get()->createWhois(new GuardedWhoisLoader($this->loader, $this->hosts))->getTldModule();
         $servers = $module->matchServers($domain, true);
@@ -45,16 +47,26 @@ class WhoisClient
         if ($info === null) {
             return preg_match(self::NOT_FOUND, (string) $response->text) === 1 ? false : throw new UnreadableWhois((string) $response->text);
         }
+        $replies = [['from' => 'Registry', 'server' => $server->getHost(), 'text' => (string) $response->text]];
         $referral = strtolower(trim((string) $info->whoisServer));
-        if (! $info->expirationDate && $referral !== '' && $referral !== strtolower($server->getHost()) && ! $server->isCentralized()) {
+        $failed = false;
+        if (($all || ! $info->expirationDate) && $referral !== '' && $referral !== strtolower($server->getHost()) && ! $server->isCentralized()) {
             try {
-                $info = $server->getParser()->parseResponse($module->loadResponse($server, $domain, false, $referral)) ?? $info;
+                $answer = $module->loadResponse($server, $domain, false, $referral);
+                if (trim((string) $answer->text) === '') {
+                    $failed = true;
+                } else {
+                    $replies[] = ['from' => 'Registrar', 'server' => $referral, 'text' => (string) $answer->text];
+                    $theirs = $server->getParser()->parseResponse($answer);
+                    // The registrar's copy stands in for the registry's answer only when that has no expiry.
+                    $info = ! $info->expirationDate && $theirs !== null ? $theirs : $info;
+                }
             } catch (ConnectionException|WhoisException) {
-                // The registrar's copy only adds to the registry's answer.
+                $failed = true;
             }
         }
 
-        return self::read($info);
+        return self::read($info) + ['registrar_failed' => $failed, 'replies' => $replies];
     }
 
     /** @return array{expires: ?int, registrar: ?string, registered: ?int, updated: ?int, statuses: list<string>, nameservers: list<string>} */

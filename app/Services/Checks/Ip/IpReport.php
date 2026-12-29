@@ -78,6 +78,81 @@ class IpReport
     }
 
     /**
+     * Rules a saved lookup meets, so it is drawn the same as a fresh one. Unknown keys are left out of what passes, and a
+     * section that could not be read keeps only its title, source and problem.
+     *
+     * @return array<string, string>
+     */
+    public static function savedRules(string $prefix): array
+    {
+        $text = 'present|nullable|string';
+        $rdap = ['registry' => $text, 'name' => $text, 'handle' => $text, 'country' => $text, 'owner' => $text, 'abuse' => 'present|array', 'abuse.*' => 'string',
+            'registered' => $text, 'updated' => $text];
+        // Each section's facts, as a rule or a rule and the key whose null value leaves the fact out.
+        $facts = [
+            'reverse' => ['names' => 'present|array', 'names.*.name' => 'present|string', 'names.*.confirmed' => 'required|boolean'],
+            'network' => $rdap + ['range' => $text, 'cidrs' => 'present|array', 'cidrs.*' => 'string', 'type' => $text],
+            'location' => ['place' => $text, 'coordinates' => $text, 'time_zone' => $text, 'postal' => $text],
+            'routing' => ['route' => 'present|nullable|array', 'route.asns' => ['required|array', 'route'], 'route.asns.*.asn' => ['required|integer', 'route'],
+                'route.asns.*.name' => [$text, 'route'], 'route.prefix' => [$text, 'route'], 'route.country' => [$text, 'route'], 'route.registry' => [$text, 'route'],
+                'route.allocated' => [$text, 'route']],
+            'bgp' => ['route' => 'present|nullable|array', 'route.prefix' => [$text, 'route'], 'route.asns' => ['present|array', 'route'],
+                'route.asns.*.asn' => ['required|integer', 'route'], 'route.asns.*.holder' => [$text, 'route'], 'route.seeing' => ['present|nullable|integer', 'route'],
+                'route.peers' => ['present|nullable|integer', 'route'], 'route.first_seen' => [$text, 'route'], 'route.last_seen' => [$text, 'route'],
+                'route.rpki' => [$text, 'route'], 'route.roas' => ['present|array', 'route'], 'route.roas.*.origin' => [$text, 'route'],
+                'route.roas.*.prefix' => [$text, 'route'], 'route.roas.*.max_length' => [$text, 'route'], 'route.announced' => ['required|integer', 'route'],
+                'route.neighbors.upstream' => ['present|array', 'route'], 'route.neighbors.upstream.*' => ['integer', 'route'],
+                'route.neighbors.downstream' => ['present|array', 'route'], 'route.neighbors.downstream.*' => ['integer', 'route'],
+                'route.neighbors.more.upstream' => ['required|integer', 'route'], 'route.neighbors.more.downstream' => ['required|integer', 'route']],
+            'asn' => ['asn' => 'present|nullable|integer'] + array_map(fn (string $rule) => [$rule, 'asn'], $rdap),
+            'peeringdb' => ['asn' => 'present|nullable|integer', 'network' => ['present|nullable|array', 'asn'], 'network.name' => [$text, 'network'],
+                'network.type' => [$text, 'network'], 'network.policy' => [$text, 'network'], 'network.website' => [$text, 'network'],
+                'network.exchanges' => ['present|array', 'network'], 'network.exchanges.*' => ['string', 'network'], 'network.more_exchanges' => ['required|integer', 'network'],
+                'network.facilities' => ['present|array', 'network'], 'network.facilities.*' => ['string', 'network'], 'network.more_facilities' => ['required|integer', 'network']],
+            'reputation' => ['checked' => 'required|boolean', 'lists' => 'present|array', 'lists.*.name' => 'required|string',
+                'lists.*.status' => 'required|in:clear,listed,refused,unknown,unanswered'],
+            'tor' => ['exit' => 'required|boolean'],
+            'shodan' => array_merge(...array_map(fn (string $field) => [$field => 'present|array', "{$field}.*" => 'string', "more_{$field}" => 'required|integer'],
+                ['ports', 'hostnames', 'tags', 'cpes', 'vulns'])),
+            'cloud' => ['lists' => 'present|array', 'lists.*.provider' => 'required|string', 'lists.*.status' => 'required|in:in,out,unanswered',
+                'lists.*.matches' => 'present|array', 'lists.*.matches.*' => 'string'],
+        ];
+
+        $rules = [$prefix => 'required|array', "{$prefix}.ip" => 'required|ip', "{$prefix}.version" => 'required|in:IPv4,IPv6', "{$prefix}.sections" => 'required|array'];
+        foreach ($facts as $key => $section) {
+            $at = "{$prefix}.sections.{$key}";
+            $optional = $key === 'location' ? "exclude_without:{$at}|" : '';
+            $rules[$at] = $key === 'location' ? 'sometimes|array' : 'required|array';
+            $rules["{$at}.title"] = $optional.'required|string';
+            $rules["{$at}.source"] = $optional.'required|string';
+            $rules["{$at}.problem"] = $optional.'present|nullable|string';
+            foreach ($section as $fact => $rule) {
+                [$rule, $guard] = is_array($rule) ? $rule : [$rule, null];
+                $rules["{$at}.{$fact}"] = $optional."exclude_unless:{$at}.problem,null|".($guard === null ? '' : "exclude_without:{$at}.{$guard}|").$rule;
+            }
+        }
+
+        return $rules;
+    }
+
+    /**
+     * Whether a source of a built lookup could not be read: a section with a problem, or a blocklist or cloud list that
+     * did not answer.
+     *
+     * @param  array{sections: array<string, array<string, mixed>>}  $found
+     */
+    public static function incomplete(array $found): bool
+    {
+        foreach ($found['sections'] as $section) {
+            if ($section['problem'] !== null || in_array('unanswered', array_column($section['lists'] ?? [], 'status'), true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * One source's section, or the reason it could not be read, which is also logged.
      *
      * @param  Closure(): array<string, mixed>  $ask

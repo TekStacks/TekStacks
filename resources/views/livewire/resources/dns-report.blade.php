@@ -2,27 +2,28 @@
 <div class="space-y-6">
     <x-heading title="DNS report">
         <p>A domain's delegation, nameservers, SOA, mail, web and DNSSEC records, asked live of the parent zone and of each of its own nameservers, with what is wrong with them. A report can take several seconds.</p>
+        <p>Reports are saved and shared with everyone in your company. One under 30 days old is shown again; Look up again gets a current one.</p>
     </x-heading>
 
-    <form wire:submit="lookup" x-on:submit="$refs.domain.focus()" class="rounded-xl bg-white p-5 shadow-xs dark:bg-gray-800">
+    <form wire:submit="check" x-on:submit="$refs.domain.focus()" class="rounded-xl bg-white p-5 shadow-xs dark:bg-gray-800">
         <label for="dns-domain" class="block text-sm font-medium text-gray-700 dark:text-gray-300">Domain</label>
         <div class="mt-1 flex flex-col gap-3 sm:flex-row">
             <x-filament::input.wrapper class="flex-1">
                 <x-filament::input id="dns-domain" x-ref="domain" type="text" wire:model="domain" placeholder="example.com" autocomplete="off" autocapitalize="none" spellcheck="false" />
             </x-filament::input.wrapper>
-            <x-filament::button type="submit" wire:loading.attr="disabled" wire:target="lookup">Check</x-filament::button>
+            <x-filament::button type="submit" wire:loading.attr="disabled" wire:target="check, lookup">Check</x-filament::button>
         </div>
     </form>
 
     <div role="status" aria-live="polite" class="text-sm">
-        <span wire:loading.flex wire:target="lookup" class="hidden items-center gap-2 text-gray-500 dark:text-gray-400">
+        <span wire:loading.flex wire:target="check, lookup" class="hidden items-center gap-2 text-gray-500 dark:text-gray-400">
             <x-filament::loading-indicator class="h-4 w-4" />
             Asking the nameservers
         </span>
         @if ($problem)
-            <div wire:loading.remove wire:target="lookup" class="rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">{{ $problem }}</div>
+            <div wire:loading.remove wire:target="check, lookup" class="rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">{{ $problem }}</div>
         @elseif ($report)
-            <span wire:loading.remove wire:target="lookup" class="sr-only">Report ready for {{ $report['domain'] }}: {{ $report['tally']['pass'] }} passed, {{ $report['tally']['warn'] }} {{ \Illuminate\Support\Str::plural('warning', $report['tally']['warn']) }}, {{ $report['tally']['fail'] }} failed</span>
+            <span wire:loading.remove wire:target="check, lookup" class="sr-only">Report ready for {{ $report['domain'] }}: {{ $report['tally']['pass'] }} passed, {{ $report['tally']['warn'] }} {{ \Illuminate\Support\Str::plural('warning', $report['tally']['warn']) }}, {{ $report['tally']['fail'] }} failed</span>
         @endif
     </div>
 
@@ -32,13 +33,16 @@
                 <div>
                     <x-heading :level="2" :title="$report['domain']" class="mb-0! min-w-0 break-all" />
                     <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Checked {{ \Illuminate\Support\Carbon::parse($report['checked_at'])->local()->format('M j, Y g:i A') }}</p>
+                    @if ($saved)
+                        <p class="mt-1 text-sm text-gray-600 dark:text-gray-300">Saved report from {{ $saved }}.</p>
+                    @endif
                     <ul class="mt-2 flex flex-wrap gap-2">
                         <li><x-filament::badge color="success">{{ $report['tally']['pass'] }} passed</x-filament::badge></li>
                         <li><x-filament::badge color="warning">{{ $report['tally']['warn'] }} {{ \Illuminate\Support\Str::plural('warning', $report['tally']['warn']) }}</x-filament::badge></li>
                         <li><x-filament::badge color="danger">{{ $report['tally']['fail'] }} failed</x-filament::badge></li>
                     </ul>
                 </div>
-                <x-filament::button color="gray" wire:click="lookup" x-on:click="$refs.domain.focus()" wire:loading.attr="disabled" wire:target="lookup">Run again</x-filament::button>
+                <x-filament::button color="gray" wire:click="lookup" x-on:click="$refs.domain.focus()" wire:loading.attr="disabled" wire:target="check, lookup">Look up again</x-filament::button>
             </div>
 
             @foreach ($report['sections'] as $section)
@@ -93,5 +97,22 @@
                 </div>
             </section>
         @endif
+    @endif
+
+    @if ($recent->isNotEmpty())
+        <section class="rounded-xl bg-white shadow-xs dark:bg-gray-800">
+            <header class="flex items-baseline justify-between gap-3 border-b border-gray-100 px-5 py-4 dark:border-gray-700/60">
+                <x-heading :level="2" title="Recent domains" class="mb-0!" />
+                <a href="{{ route('resources.history', ['filters' => ['tool' => ['value' => \App\Lookups\Lookups::DNS]]]) }}" class="shrink-0 text-sm font-medium text-blue-600 hover:underline dark:text-blue-400">View all</a>
+            </header>
+            <ul class="divide-y divide-gray-100 px-5 dark:divide-gray-700/60">
+                @foreach ($recent as $lookup)
+                    <li wire:key="recent-{{ $lookup->public_id }}" class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-3 text-sm">
+                        <a href="{{ route('resources.dns', ['domain' => $lookup->target]) }}" class="min-w-0 font-medium break-all text-blue-600 hover:underline dark:text-blue-400">{{ $lookup->target }}</a>
+                        <span class="text-gray-500 dark:text-gray-400">{{ $lookup->user->name ?? 'Someone no longer here' }} · {{ $lookup->created_at->local()->format('M j, Y g:i A') }}</span>
+                    </li>
+                @endforeach
+            </ul>
+        </section>
     @endif
 </div>

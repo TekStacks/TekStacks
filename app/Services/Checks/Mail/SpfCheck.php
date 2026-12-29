@@ -55,7 +55,7 @@ class SpfCheck
             $unanswered !== [] => MailReport::check('warn', 'SPF lookups', implode(' ', array_map(fn (CheckFailed $e) => rtrim($e->getMessage(), '.').', so the lookup count is incomplete.', $unanswered))),
             $macros => MailReport::check('pass', 'SPF lookups', "The record makes at least {$lookups} of the ".self::LOOKUP_LIMIT.' DNS lookups SPF allows. A target with a macro is counted once and not followed, since what it names depends on the sender.'),
             default => MailReport::check('pass', 'SPF lookups', "The record makes {$lookups} of the ".self::LOOKUP_LIMIT.' DNS lookups SPF allows.'),
-        };
+        } + ($unanswered !== [] ? ['unanswered' => true] : []);
 
         $checks[] = $this->allCheck($terms);
 

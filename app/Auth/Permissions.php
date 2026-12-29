@@ -46,6 +46,7 @@ final class Permissions
         'imports.run',
         'incoming.review',
         'sources.manage',
+        'lookups.remove',
     ];
 
     public const ADMIN = 'Admin';
@@ -129,6 +130,7 @@ final class Permissions
             'users.manage' => ['label' => 'Manage users and roles', 'admin_only' => true],
             'settings.manage' => ['label' => 'Company settings and storage', 'admin_only' => true],
             'audit.view' => ['label' => 'See the activity log', 'admin_only' => true],
+            'lookups.remove' => ['label' => 'Remove lookups from lookup history', 'admin_only' => true],
         ],
     ];
 

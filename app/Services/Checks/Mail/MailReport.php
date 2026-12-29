@@ -53,6 +53,43 @@ class MailReport
     }
 
     /**
+     * Whether a source of a built check did not answer.
+     *
+     * @param  array{sections: list<array{checks: list<array<string, mixed>>}>}  $found
+     */
+    public static function incomplete(array $found): bool
+    {
+        foreach ($found['sections'] as $section) {
+            foreach ($section['checks'] as $check) {
+                if (! empty($check['unanswered'])) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Rules a saved check meets, so it is drawn the same as a fresh one. Unknown keys are left out of what passes.
+     *
+     * @return array<string, string>
+     */
+    public static function savedRules(string $prefix): array
+    {
+        $rules = [
+            '' => 'required|array', 'domain' => 'required|string',
+            'tally' => 'required|array', 'tally.pass' => 'required|integer', 'tally.warn' => 'required|integer', 'tally.fail' => 'required|integer',
+            'sections' => 'present|array', 'sections.*.title' => 'required|string', 'sections.*.checks' => 'present|array',
+            'sections.*.checks.*.status' => 'required|in:pass,warn,fail,info', 'sections.*.checks.*.title' => 'required|string',
+            'sections.*.checks.*.detail' => 'present|string', 'sections.*.checks.*.values' => 'present|array', 'sections.*.checks.*.values.*' => 'string',
+            'sections.*.checks.*.unanswered' => 'boolean',
+        ];
+
+        return array_combine(array_map(fn (string $key) => $key === '' ? $prefix : "{$prefix}.{$key}", array_keys($rules)), $rules);
+    }
+
+    /**
      * One check: its status (pass, warn, fail or info), a title, what it found in words and the values it read.
      *
      * @param  list<string>  $values
@@ -64,15 +101,15 @@ class MailReport
     }
 
     /**
-     * A check whose source did not answer, logged with its cause.
+     * A check whose source did not answer, logged with its cause and marked unanswered.
      *
-     * @return array{status: string, title: string, detail: string, values: list<string>}
+     * @return array{status: string, title: string, detail: string, values: list<string>, unanswered: true}
      */
     public static function failed(string $title, CheckFailed $e, string $domain): array
     {
         CheckService::log('Mail check failed', $e, ['asked' => $domain, 'check' => $title]);
 
-        return self::check('fail', $title, $e->getMessage());
+        return self::check('fail', $title, $e->getMessage()) + ['unanswered' => true];
     }
 
     /** @return array<string, string> a record's tags, keyed by lowercase name */
@@ -115,7 +152,7 @@ class MailReport
             count($private) === count($addresses) => self::check('fail', $title, "{$host} has no public address, so it is not connected to. Senders on the internet cannot deliver mail to it.", $addresses),
             $private !== [] => self::check('warn', $title, "{$host} has a private or reserved address (".implode(', ', $private).') beside its public ones, so it is not tested. Senders that pick that address cannot deliver there.', $addresses),
             array_filter($addresses, fn (string $ip) => filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) !== [] => self::check('info', $title,
-                "TekStacks could not confirm {$host}'s addresses before connecting, so it is not tested. Check again in a moment.", $addresses),
+                "TekStacks could not confirm {$host}'s addresses before connecting, so it is not tested. Check again in a moment.", $addresses) + ['unanswered' => true],
             default => self::check('info', $title, "{$host} has only IPv6 addresses, and this check connects over IPv4 only, so it is not tested.", $addresses),
         };
     }

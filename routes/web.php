@@ -100,6 +100,7 @@ use App\Livewire\Notifications\NotificationIndex;
 use App\Livewire\Renewals\RenewalsCalendar;
 use App\Livewire\Resources\DnsReport;
 use App\Livewire\Resources\IpLookup;
+use App\Livewire\Resources\LookupHistory;
 use App\Livewire\Resources\MailCheck;
 use App\Livewire\Resources\Whois;
 use App\Livewire\Roles;
@@ -223,6 +224,7 @@ Route::middleware(ResolveTenant::class)->group(function () {
         Route::get('/resources/whois', Whois::class)->name('resources.whois');
         Route::get('/resources/mail-check', MailCheck::class)->name('resources.mail-check');
         Route::get('/resources/ip-lookup', IpLookup::class)->name('resources.ip-lookup');
+        Route::get('/resources/history', LookupHistory::class)->name('resources.history');
         Route::view('/tasks', 'tasks.index')->middleware('can:tasks.manage')->name('tasks.index');
         Route::get('/maps/{path}', MapProxyController::class)->where('path', 'v2/.+')->middleware('throttle:map-tiles')
             ->withoutMiddleware([TrackingMiddleware::GROUP, ValidateCsrfToken::class])->name('maps.proxy');

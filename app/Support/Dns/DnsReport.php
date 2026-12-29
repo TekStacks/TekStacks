@@ -26,6 +26,28 @@ class DnsReport
     }
 
     /**
+     * Rules a saved report meets, so it is drawn the same as a fresh one. Unknown keys are left out of what passes.
+     *
+     * @return array<string, string>
+     */
+    public static function savedRules(string $prefix): array
+    {
+        $rules = [
+            '' => 'required|array', 'domain' => 'required|string', 'checked_at' => 'required|date',
+            'tally' => 'required|array', 'tally.pass' => 'required|integer', 'tally.warn' => 'required|integer', 'tally.fail' => 'required|integer',
+            'sections' => 'present|array', 'sections.*.key' => 'present|nullable|string', 'sections.*.title' => 'required|string', 'sections.*.checks' => 'present|array',
+            'sections.*.checks.*.status' => 'required|in:pass,warn,fail,info', 'sections.*.checks.*.title' => 'required|string',
+            'sections.*.checks.*.detail' => 'present|string', 'sections.*.checks.*.values' => 'present|array', 'sections.*.checks.*.values.*' => 'string',
+            'raw' => 'present|array', 'raw.*.host' => 'required|string', 'raw.*.ip' => 'present|nullable|string', 'raw.*.note' => 'present|nullable|string',
+            'raw.*.answers' => 'present|array', 'raw.*.answers.*.question' => 'required|string', 'raw.*.answers.*.outcome' => 'present|nullable|string',
+            'raw.*.answers.*.records' => 'present|array', 'raw.*.answers.*.records.*.name' => 'present|string', 'raw.*.answers.*.records.*.type' => 'required|string',
+            'raw.*.answers.*.records.*.ttl' => 'present|integer', 'raw.*.answers.*.records.*.value' => 'present|string', 'raw.*.answers.*.records.*.data' => 'array',
+        ];
+
+        return array_combine(array_map(fn (string $key) => $key === '' ? $prefix : "{$prefix}.{$key}", array_keys($rules)), $rules);
+    }
+
+    /**
      * Every question that got no answer, with where it was asked and the client's own reason, for the log.
      *
      * @param  array<string, mixed>  $facts

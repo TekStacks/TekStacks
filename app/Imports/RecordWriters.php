@@ -31,6 +31,7 @@ use App\Licenses\Licenses;
 use App\Licenses\Seats;
 use App\Links\Links;
 use App\Locations\LocationImage;
+use App\Lookups\Lookups;
 use App\Models\Accessory;
 use App\Models\Asset;
 use App\Models\AssetField;
@@ -752,6 +753,31 @@ final class RecordWriters
 
             return null;
         }];
+    }
+
+    private function writeLookups(): array
+    {
+        // A lookup keeps who ran it and when: the history is the record, so it is not run again.
+        return ['columns' => ['tool', 'target', 'selector', 'user_id', 'incomplete', 'result', 'created_at'], 'write' => function (array $v) {
+            $incomplete = filter_var($v['incomplete'] ?? '0', FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? throw new CellRefused('incomplete is not yes or no.');
+
+            return app(Lookups::class)->restore(self::find(User::class, $v['user_id'] ?? null), (string) ($v['tool'] ?? ''), (string) ($v['target'] ?? ''),
+                self::json($v, 'result'), $incomplete, self::time($v['created_at'] ?? null, 'created_at'), ($v['selector'] ?? '') === '' ? null : (string) $v['selector']);
+        }];
+    }
+
+    /** A stored time (UTC) from the file. */
+    private static function time(?string $time, string $column): Carbon
+    {
+        try {
+            if ($time === null || preg_match('/^\d{4}-\d{2}-\d{2}/', $time) !== 1) {
+                throw new InvalidFormatException((string) $time);
+            }
+
+            return Carbon::parse($time, 'UTC');
+        } catch (InvalidFormatException) {
+            throw new CellRefused("{$column} is not a time.");
+        }
     }
 
     private function writeTasks(): array
