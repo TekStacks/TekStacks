@@ -5,6 +5,10 @@ Changed, Fixed, Removed and Security.
 
 ## Unreleased
 
+### Fixed
+
+- On a self-hosted server whose firewall blocks outbound DNS, the DNS report now says so and names the ports it needs.
+
 ## v1.32.0 (2026-12-26)
 
 ### Added

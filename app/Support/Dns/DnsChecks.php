@@ -2,6 +2,8 @@
 
 namespace App\Support\Dns;
 
+use App\Tenancy\SingleTenantResolver;
+use App\Tenancy\TenantResolver;
 use Illuminate\Support\Str;
 
 /**
@@ -95,7 +97,7 @@ class DnsChecks
         $parent = $facts['parent'];
 
         if (! $parent['resolvers_answered']) {
-            return $this->check('fail', 'Parent servers found', 'The public resolvers ('.implode(', ', DnsSurvey::RESOLVERS).") did not answer, so the .{$parent['zone']} servers could not be found.");
+            return $this->check('fail', 'Parent servers found', $this->noAnswer('The public resolvers ('.implode(', ', DnsSurvey::RESOLVERS).") did not answer, so the .{$parent['zone']} servers could not be found."));
         }
 
         if (! $parent['zone_exists']) {
@@ -103,7 +105,7 @@ class DnsChecks
         }
 
         if (! $parent['answered']) {
-            return $this->check('fail', 'Parent servers answer', "None of the .{$parent['zone']} servers answered, so the delegation could not be checked.");
+            return $this->check('fail', 'Parent servers answer', $this->noAnswer("None of the .{$parent['zone']} servers answered, so the delegation could not be checked."));
         }
 
         if ($parent['rcode'] === 'NOERROR' && str_contains($parent['zone'], '.')) {
@@ -111,6 +113,14 @@ class DnsChecks
         }
 
         return $this->check('fail', 'Domain is delegated', "The .{$parent['zone']} servers have no nameservers for {$facts['domain']}. It is not registered, or the registration has lapsed or been suspended.");
+    }
+
+    /** A self-hosted install is told to look at its own firewall; anyone else is told what failed and to try again. */
+    private function noAnswer(string $what): string
+    {
+        return app(TenantResolver::class) instanceof SingleTenantResolver
+            ? "It looks like a firewall is blocking DNS queries from your TekStacks server to the internet. The DNS report needs outbound UDP and TCP port 53; going through your own DNS servers isn't enough."
+            : "{$what} Try again later.";
     }
 
     /**
