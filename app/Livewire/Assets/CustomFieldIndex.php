@@ -63,7 +63,8 @@ class CustomFieldIndex extends Component implements HasActions, HasSchemas, HasT
                 ->helperText($field ? 'Fixed once created, so stored values keep their meaning.' : null),
             TagsInput::make('options')->label('Choices')->required()
                 ->visible(fn (Get $get) => ($get('kind') instanceof FieldKind ? $get('kind')->value : $get('kind')) === FieldKind::Select->value),
-            Select::make('asset_type_id')->label('Equipment type')->placeholder('Every type')
+            Select::make('asset_type_ids')->label('Equipment types')->multiple()->placeholder('Every type')
+                ->helperText('Leave empty for every type.')
                 ->visible(fn (Get $get) => ($get('applies_to') ?? 'equipment') === 'equipment')
                 ->options(fn () => AssetType::orderBy('sort')->orderBy('name')->pluck('name', 'public_id'))->publicIds(AssetType::class),
             Toggle::make('required'),
@@ -73,13 +74,13 @@ class CustomFieldIndex extends Component implements HasActions, HasSchemas, HasT
     public function table(Table $table): Table
     {
         return $table
-            ->query(AssetField::query()->with('type'))
+            ->query(AssetField::query()->with('types'))
             ->defaultSort('sort')
             ->columns([
                 TextColumn::make('label')->searchable()->sortable()->description(fn (AssetField $f) => $f->help),
                 TextColumn::make('kind')->formatStateUsing(fn (FieldKind $state) => $state->label()),
-                TextColumn::make('type.name')->label('Applies to')
-                    ->state(fn (AssetField $f) => $f->applies_to === 'equipment' ? ($f->type?->name ?? 'Every type') : app(CustomFieldTargets::class)->label($f->applies_to))
+                TextColumn::make('applies_to')->label('Applies to')->wrap()
+                    ->state(fn (AssetField $f) => $f->applies_to === 'equipment' ? CustomFields::typeNames($f->types) : app(CustomFieldTargets::class)->label($f->applies_to))
                     ->description(fn (AssetField $f) => $f->applies_to === 'equipment' ? 'Equipment' : null),
                 IconColumn::make('required')->boolean(),
                 TextColumn::make('archived_at')->label('Status')->badge()
@@ -97,7 +98,8 @@ class CustomFieldIndex extends Component implements HasActions, HasSchemas, HasT
             ->recordActions(RowActions::icons([
                 Action::make('edit')->icon('heroicon-o-pencil-square')
                     ->schema(fn (AssetField $field) => self::fields($field))
-                    ->fillForm(fn (AssetField $field) => [...$field->only(['label', 'help', 'applies_to', 'asset_type_id', 'required', 'options']), 'kind' => $field->kind->value])
+                    ->fillForm(fn (AssetField $field) => [...$field->only(['label', 'help', 'applies_to', 'required', 'options']), 'kind' => $field->kind->value,
+                        'asset_type_ids' => $field->types->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->modelKeys()])
                     ->action(function (AssetField $field, array $data) {
                         app(CustomFields::class)->save(auth()->user(), $field, $data);
                         Notification::make()->title('Saved')->success()->send();
@@ -111,7 +113,7 @@ class CustomFieldIndex extends Component implements HasActions, HasSchemas, HasT
                     ->action(fn (AssetField $field) => app(CustomFields::class)->archive(auth()->user(), $field, false)),
             ]))
             ->emptyStateHeading('No custom fields')
-            ->emptyStateDescription('Track anything the built in fields miss, on equipment (every type or just one), vendors, locations or virtual machines.');
+            ->emptyStateDescription('Track anything the built in fields miss, on equipment (every type or the ones you pick), vendors, locations or virtual machines.');
     }
 
     public function render(): View

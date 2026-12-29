@@ -81,17 +81,19 @@ final class CompanyExport
                 return DB::table($table)->where(fn ($q) => $q->where('tenant_id', $tenant->getKey())
                     ->when(in_array($table, self::SHARED, true), fn ($q) => $q->orWhereNull('tenant_id')));
             }
-            // A child row is the company's when it points at one of its rows and every key it fills points into the company,
-            // or when its owner column names the company.
+            // A child row is the company's when it points at one of its rows and every key it fills points into the company
+            // or at a built in row, or when its owner column names the company.
             $linked = function (Builder $query) use ($table, $children, $tenant) {
-                $query->where(function (Builder $q) use ($table, $children) {
+                $ours = fn (array $key) => DB::table($key['foreign_table'])->where('tenant_id', $tenant->getKey())->select($key['foreign_columns'][0]);
+                $query->where(function (Builder $q) use ($table, $children, $ours) {
                     foreach ($children[$table] as $key) {
-                        $q->orWhereNotNull($key['columns'][0]);
+                        $q->orWhereIn($key['columns'][0], $ours($key));
                     }
                 });
                 foreach ($children[$table] as $key) {
-                    $query->where(fn (Builder $q) => $q->whereNull($key['columns'][0])
-                        ->orWhereIn($key['columns'][0], DB::table($key['foreign_table'])->where('tenant_id', $tenant->getKey())->select($key['foreign_columns'][0])));
+                    $query->where(fn (Builder $q) => $q->whereNull($key['columns'][0])->orWhereIn($key['columns'][0], $ours($key))
+                        ->when(in_array($key['foreign_table'], self::SHARED, true), fn (Builder $q) => $q->orWhereIn($key['columns'][0],
+                            DB::table($key['foreign_table'])->whereNull('tenant_id')->select($key['foreign_columns'][0]))));
                 }
             };
             $owner = $this->tables->owner($table);

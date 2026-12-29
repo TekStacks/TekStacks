@@ -2,6 +2,7 @@
 
 namespace App\Imports;
 
+use App\Features\Feature;
 use App\Imports\Adapters\DigiCert;
 use InvalidArgumentException;
 
@@ -25,7 +26,8 @@ final class Sources
             'digicert' => new Source('digicert', 'DigiCert', 'sync', ['region' => 'Region', 'api_key' => 'API key'], adapter: new DigiCert,
                 choices: ['region' => ['us' => 'US', 'eu' => 'Europe']],
                 help: ['region' => 'Europe for an account that signs in to CertCentral Europe, US for the rest.',
-                    'api_key' => 'Made in CertCentral under Automation, API Keys. A View Only key is enough: TekStacks only reads.']),
+                    'api_key' => 'Made in CertCentral under Automation, API Keys. A View Only key is enough: TekStacks only reads.'],
+                feature: Feature::Services),
         ];
     }
 

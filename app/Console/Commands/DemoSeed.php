@@ -6,6 +6,7 @@ use App\Actions\CreateTenant;
 use App\Api\ApiTokens;
 use App\Assets\AssetCondition;
 use App\Assets\Custody;
+use App\Assets\CustomFields;
 use App\Assets\DisposalMethod;
 use App\Assets\DisposeAsset;
 use App\Assets\FieldKind;
@@ -386,10 +387,10 @@ class DemoSeed extends Command
             $this->makes[$make->name] = $make;
         }
 
-        AssetField::create([
-            'label' => 'Enrolled in Intune', 'kind' => FieldKind::Boolean->value, 'asset_type_id' => $this->types['laptop']->getKey(),
+        CustomFields::placeOn(AssetField::create([
+            'label' => 'Enrolled in Intune', 'kind' => FieldKind::Boolean->value,
             'help' => 'Managed by Microsoft Intune, with compliance policies applied.', 'sort' => 1,
-        ]);
+        ]), [$this->types['laptop']->getKey()]);
     }
 
     private function team(): void

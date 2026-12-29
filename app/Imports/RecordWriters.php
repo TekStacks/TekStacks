@@ -496,10 +496,11 @@ final class RecordWriters
 
     private function writeAssetFields(): array
     {
+        // asset_type_id is the one type an export from an earlier version gives a field.
         return ['columns' => ['key', 'applies_to', 'asset_type_id', 'label', 'help', 'kind', 'options', 'required', 'archived_at'], 'raw' => ['key'],
             'write' => function (array $v) {
-                $field = app(CustomFields::class)->save($this->admin, null, [...self::pick($v, ['applies_to', 'asset_type_id', 'label', 'help', 'kind', 'required']),
-                    'options' => self::json($v, 'options')]);
+                $field = app(CustomFields::class)->save($this->admin, null, [...self::pick($v, ['applies_to', 'label', 'help', 'kind', 'required']),
+                    'options' => self::json($v, 'options'), 'asset_type_ids' => array_filter([$v['asset_type_id'] ?? null])]);
                 $this->fieldKeys[$v['key'] ?? ''] = $field->key;
                 if (filled($v['archived_at'] ?? null)) {
                     app(CustomFields::class)->archive($this->admin, $field);
@@ -507,6 +508,16 @@ final class RecordWriters
 
                 return $field;
             }];
+    }
+
+    private function writeAssetFieldAssetType(): array
+    {
+        return ['columns' => ['asset_field_id', 'asset_type_id'], 'write' => function (array $v) {
+            $field = self::find(AssetField::class, $v['asset_field_id']);
+            app(CustomFields::class)->save($this->admin, $field, ['asset_type_ids' => [...$field->types()->pluck('asset_types.id')->all(), $v['asset_type_id']]]);
+
+            return null;
+        }];
     }
 
     private function writeAssetTagSeries(): array
@@ -564,7 +575,7 @@ final class RecordWriters
 
         return ['columns' => [...$fields, 'status_id', 'device_model_id', 'specs', 'identifiers', 'custom', 'port_count', 'power_watts', 'power_capacity_w', 'rack_id',
             'rack_u', 'rack_face', 'rack_side', 'shelf_id', 'disposed_at', 'disposal_method', 'disposal_reference', 'disposal_vendor_id'],
-            'after' => ['asset_fields', 'racks', 'rack_items', 'clusters'],
+            'after' => ['asset_fields', 'asset_field_asset_type', 'racks', 'rack_items', 'clusters'],
             'write' => function (array $v) use ($fields) {
                 // Disposing takes equipment off its location, so a disposed one's room is no longer at it.
                 $data = [...self::pick($v, filled($v['disposed_at'] ?? null) ? array_diff($fields, ['room_id']) : $fields), 'specs' => self::json($v, 'specs'), 'identifiers' => self::json($v, 'identifiers'), 'custom' => $this->custom($v)];

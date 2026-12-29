@@ -277,7 +277,7 @@ abstract class ApiController
     }
 
     /**
-     * A write class's validation errors under the API's field names (`asset_type_id` is `type`).
+     * A write class's validation errors under the API's field names (`asset_type_ids` is `types`).
      *
      * @template T
      *

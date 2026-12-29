@@ -530,7 +530,7 @@ class ListController extends ApiController
      * @bodyParam applies_to string equipment (the default), vendor, location or virtual_machine. Example: equipment
      * @bodyParam help string Shown under the field on the form. No-example
      * @bodyParam options string[] The choices, for a select. No-example
-     * @bodyParam type string Only for this equipment type; every type without it. Example: :type
+     * @bodyParam types string[] Only for these equipment types; every type without them. Example: [":type"]
      * @bodyParam required boolean Example: false
      *
      * @apiResource 201 App\Http\Resources\CustomFieldResource
@@ -538,8 +538,8 @@ class ListController extends ApiController
     public function addCustomField(Request $request, CustomFields $fields): JsonResponse
     {
         $this->shared($request);
-        $body = $this->body($request, ['label', 'kind', 'applies_to', 'help', 'options', 'type', 'required']);
-        $field = $this->named(['asset_type_id' => 'type'], fn () => $fields->save($this->token($request), null, $this->fieldData($body)));
+        $body = $this->body($request, ['label', 'kind', 'applies_to', 'help', 'options', 'types', 'required']);
+        $field = $this->named(['asset_type_ids' => 'types'], fn () => $fields->save($this->token($request), null, $this->fieldData($body)));
 
         return $this->one($request, $field->fresh(), CustomFieldResource::class, status: 201);
     }
@@ -552,7 +552,7 @@ class ListController extends ApiController
      * @bodyParam label string No-example
      * @bodyParam help string No-example
      * @bodyParam options string[] The choices, for a select. No-example
-     * @bodyParam type string Only for this equipment type, or null for every type. No-example
+     * @bodyParam types string[] Only for these equipment types, replacing its types; none for every type. No-example
      * @bodyParam required boolean Example: true
      *
      * @apiResource App\Http\Resources\CustomFieldResource
@@ -561,14 +561,14 @@ class ListController extends ApiController
     {
         $this->shared($request);
         $field = $this->field($field);
-        $body = $this->body($request, ['label', 'kind', 'applies_to', 'help', 'options', 'type', 'required']);
+        $body = $this->body($request, ['label', 'kind', 'applies_to', 'help', 'options', 'types', 'required']);
         if (array_key_exists('kind', $body)) {
             throw ValidationException::withMessages(['kind' => ['A field\'s kind is fixed once it is added.']]);
         }
         if (array_key_exists('applies_to', $body)) {
             throw ValidationException::withMessages(['applies_to' => ['What a field applies to is fixed once it is added.']]);
         }
-        $this->named(['asset_type_id' => 'type'], fn () => $fields->save($this->token($request), $field, $this->fieldData($body)));
+        $this->named(['asset_type_ids' => 'types'], fn () => $fields->save($this->token($request), $field, $this->fieldData($body)));
 
         return $this->one($request, $field->fresh(), CustomFieldResource::class);
     }
@@ -862,7 +862,7 @@ class ListController extends ApiController
     }
 
     /**
-     * The body as CustomFields takes it, the type resolved to its key.
+     * The body as CustomFields takes it, the types resolved to their keys.
      *
      * @param  array<string, mixed>  $body
      * @return array<string, mixed>
@@ -872,11 +872,11 @@ class ListController extends ApiController
         Validator::make($body, [
             'label' => ['sometimes', 'nullable', 'string'], 'help' => ['nullable', 'string'], 'kind' => ['sometimes', 'nullable', 'string'],
             'applies_to' => ['sometimes', 'nullable', 'string', Rule::in(AssetField::apiAppliesTo())],
-            'type' => ['nullable', 'string'], 'required' => ['sometimes', 'boolean'],
+            'types' => ['sometimes', 'nullable', 'array'], 'types.*' => ['string'], 'required' => ['sometimes', 'boolean'],
         ])->validate();
 
-        return $this->translate($body, ['label' => 'label', 'help' => 'help', 'kind' => 'kind', 'applies_to' => 'applies_to', 'options' => 'options', 'required' => 'required'],
-            ['type' => ['asset_type_id', AssetType::class]]);
+        return [...$this->translate($body, ['label' => 'label', 'help' => 'help', 'kind' => 'kind', 'applies_to' => 'applies_to', 'options' => 'options', 'required' => 'required']),
+            ...(array_key_exists('types', $body) ? ['asset_type_ids' => array_map(fn ($id) => $this->key(AssetType::class, $id, 'types'), array_values($body['types'] ?? []))] : [])];
     }
 
     /**

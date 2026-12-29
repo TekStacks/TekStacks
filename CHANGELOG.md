@@ -5,6 +5,14 @@ Changed, Fixed, Removed and Security.
 
 ## Unreleased
 
+### Added
+
+- An equipment custom field can apply to several equipment types, so one Wi-Fi MAC field covers laptops and desktops and stays off servers and monitors. Existing fields keep their type.
+
+### Changed
+
+- Breaking: in the v1 API a custom field has `types`, a list of equipment types, in place of `type`, on reads and on add and edit. Clients that read or send `type` need updating.
+
 ### Fixed
 
 - On a self-hosted server whose firewall blocks outbound DNS, the DNS report now says so and names the ports it needs.

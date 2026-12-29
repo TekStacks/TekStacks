@@ -47,7 +47,7 @@ final class UndoBatch
         'accessories' => [],
         'vendors' => [['assets', 'vendor_id'], ['assets', 'disposal_vendor_id'], ['circuits', 'vendor_id'], ['virtual_machines', 'vendor_id'], ['services', 'vendor_id'],
             ['licenses', 'vendor_id'], ['warranty_contracts', 'vendor_id'], ['contacts', 'vendor_id'], ['vendor_contacts', 'vendor_id']],
-        'asset_types' => [['assets', 'asset_type_id'], ['asset_fields', 'asset_type_id']],
+        'asset_types' => [['assets', 'asset_type_id'], ['asset_field_asset_type', 'asset_type_id', 'asset_fields', 'asset_field_id']],
         'manufacturers' => [['assets', 'manufacturer_id']],
         'asset_statuses' => [['assets', 'status_id'], ['asset_custody', 'status_id', 'assets', 'asset_id']],
         'employees' => [['asset_custody', 'employee_id', 'assets', 'asset_id'], ['license_seats', 'employee_id'], ['changes', 'requested_by_employee_id'],

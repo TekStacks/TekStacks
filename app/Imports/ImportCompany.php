@@ -307,7 +307,7 @@ final class ImportCompany
     /** @return Collection<string, array{0: 'keep'|'ref'|'morph', 1: ?string, 2: string}> the export's plan for the table, read once */
     private function steps(string $table): Collection
     {
-        return $this->steps[$table] ??= $this->exportSchema->plan($table);
+        return $this->steps[$table] ??= $this->exportSchema->importPlan($table);
     }
 
     private function table(ZipArchive $zip, string $table, string $sha256): void

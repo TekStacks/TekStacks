@@ -6,8 +6,8 @@ use App\Models\AssetField;
 use Illuminate\Http\Request;
 
 /**
- * A custom field equipment, vendors, locations or virtual machines carry in `custom` (`applies_to`), for /v1/custom-fields. `type` is the
- * equipment type an equipment field applies to, or null for every type.
+ * A custom field equipment, vendors, locations or virtual machines carry in `custom` (`applies_to`), for /v1/custom-fields. `types` are the
+ * equipment types an equipment field applies to, none meaning every type.
  *
  * @property AssetField $resource
  */
@@ -15,7 +15,7 @@ class CustomFieldResource extends PublicResource
 {
     public const OBJECT = 'custom_field';
 
-    public const WITH = ['type'];
+    public const WITH = ['types'];
 
     protected function fields(Request $request): array
     {
@@ -28,7 +28,7 @@ class CustomFieldResource extends PublicResource
             'help' => $field->help,
             'kind' => $this->enum($field->kind),
             'options' => $field->options ?? [],
-            'type' => $this->stub('type'),
+            'types' => $this->stubs('types'),
             'required' => (bool) $field->required,
             'sort' => (int) $field->sort,
             'archived_at' => $this->time($field->archived_at),

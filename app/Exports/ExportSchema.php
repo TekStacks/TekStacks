@@ -64,6 +64,14 @@ final class ExportSchema
     /** Optional links whose row goes with a left out former record: an audit entry is about its subject. */
     private const BELONGS = ['activity_log.subject_id'];
 
+    /**
+     * Columns exports from earlier versions carry that this version no longer has, as the table each points at. An
+     * import still reads them.
+     *
+     * @var array<string, array<string, string>>
+     */
+    private const RETIRED = ['asset_fields' => ['asset_type_id' => 'asset_types']];
+
     /** Tables without a tenant_id whose rows a column names the owning company of. */
     private const OWNER = ['device_models' => 'added_by_company_id'];
 
@@ -129,6 +137,17 @@ final class ExportSchema
     }
 
     /**
+     * What an import reads in each column of a table: the plan, and the columns earlier versions exported, each a pointer
+     * to another table's public id.
+     *
+     * @return Collection<string, array{0: 'keep'|'ref'|'morph', 1: ?string, 2: string}>
+     */
+    public function importPlan(string $table): Collection
+    {
+        return $this->plan($table)->merge(collect(self::RETIRED[$table] ?? [])->map(fn (string $target, string $column) => ['ref', $target, $column]));
+    }
+
+    /**
      * Each table's former records, as the column to read and the value it holds for one (null: any value at all).
      *
      * @return array<string, array{0: string, 1: mixed}>
@@ -173,10 +192,10 @@ final class ExportSchema
             || (! $this->schema->nullable($table, $column) && ! in_array("{$table}.{$column}", $this->keeps(), true));
     }
 
-    /** @return list<string> */
+    /** @return list<string> the columns an export of this version or an earlier one may carry */
     public function columns(string $table): array
     {
-        return $this->plan($table)->keys()->all();
+        return $this->importPlan($table)->keys()->all();
     }
 
     /** @return Collection<int, string> */

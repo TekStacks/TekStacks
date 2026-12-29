@@ -63,6 +63,7 @@ class SourceSettings extends Component implements HasActions, HasSchemas, HasTab
     public function table(Table $table): Table
     {
         $connecting = self::connecting();
+        $available = array_filter($connecting, fn (Source $source) => $source->onPlan(app(Tenancy::class)->tenant()));
         $offPlan = $connecting !== [] && ! app(Tenancy::class)->tenant()->hasFeature(Feature::OutsideSources);
         $notOnPlan = 'Outside sources are not on your plan. See Billing for the plans that include them.';
         $clients = app(Tenancy::class)->tenant()->managesClients();
@@ -95,17 +96,17 @@ class SourceSettings extends Component implements HasActions, HasSchemas, HasTab
             ])
             ->headerActions([
                 Action::make('add')->label('Add a connection')
-                    ->visible($connecting !== [] && ! $offPlan)
+                    ->visible($available !== [] && ! $offPlan)
                     ->modalHeading('Add a connection')->modalSubmitActionLabel('Add connection')
                     ->schema(fn () => [
                         Select::make('source')->label('Source')->required()->live()
-                            ->options(array_map(fn (Source $source) => $source->name, $connecting)),
+                            ->options(array_map(fn (Source $source) => $source->name, $available)),
                         TextInput::make('name')->label('Name')->required()->maxLength(100)
                             ->helperText('Tells this connection apart from the source\'s others, such as the office or account it reads.'),
                         Select::make('client')->label('Client')->visible($clients)->placeholder('Pick on each update')
                             ->options(fn () => Organization::query()->orderBy('name')->pluck('name', 'public_id')->all())
                             ->helperText('Its records land in this client. With none, you pick the client on each new record before applying it, under All clients on Incoming updates.'),
-                        ...collect($connecting)->flatMap(fn (Source $source) => collect($source->credentials)->map(fn (string $label, string $key) => (isset($source->choices[$key])
+                        ...collect($available)->flatMap(fn (Source $source) => collect($source->credentials)->map(fn (string $label, string $key) => (isset($source->choices[$key])
                             ? Select::make("credentials.{$source->key}.{$key}")->options($source->choices[$key])
                             : TextInput::make("credentials.{$source->key}.{$key}")->password($source->isSecret($key))->autocomplete($source->isSecret($key) ? 'new-password' : null)->maxLength(4000))
                             ->label($label)->required()->helperText($source->help[$key] ?? null)
@@ -120,7 +121,7 @@ class SourceSettings extends Component implements HasActions, HasSchemas, HasTab
             ])
             ->recordActions(RowActions::icons([
                 Action::make('sync')->label('Sync now')->icon('heroicon-o-arrow-path')->color('gray')
-                    ->visible(fn (SourceConnection $connection) => ! $offPlan && self::syncs($connection))
+                    ->visible(fn (SourceConnection $connection) => ! $offPlan && self::syncs($connection) && app(Sources::class)->get($connection->source)->onPlan(app(Tenancy::class)->tenant()))
                     ->action(function (SourceConnection $connection, SourceConnections $connections) {
                         try {
                             $connections->syncNow(auth()->user(), $connection);
@@ -168,6 +169,7 @@ class SourceSettings extends Component implements HasActions, HasSchemas, HasTab
             ->emptyStateDescription(match (true) {
                 $connecting === [] => 'None of the sources here needs one.',
                 $offPlan => $notOnPlan,
+                $available === [] => 'None of the sources on your plan needs one.',
                 default => 'Add one for each account a source reads.',
             });
     }
@@ -272,6 +274,6 @@ class SourceSettings extends Component implements HasActions, HasSchemas, HasTab
     {
         $counts = SourceConnection::query()->toBase()->selectRaw('source, count(*) as total')->groupBy('source')->pluck('total', 'source');
 
-        return view('livewire.settings.sources', ['sources' => app(Sources::class)->all(), 'counts' => $counts, 'announcements' => $this->syncAnnouncements()]);
+        return view('livewire.settings.sources', ['sources' => app(Sources::class)->all(), 'tenant' => app(Tenancy::class)->tenant(), 'counts' => $counts, 'announcements' => $this->syncAnnouncements()]);
     }
 }

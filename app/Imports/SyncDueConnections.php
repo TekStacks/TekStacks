@@ -11,8 +11,8 @@ use Throwable;
 /**
  * Queues a sync of every connection, in every company, that is due for one: one never synced, or whose last sync
  * started, succeeded or not, about as long ago as its source's adapter waits between syncs. A connection whose
- * source has no adapter, with a sync already queued or running, or in a company without the plan's outside sources, is
- * left. One that fails is reported and the rest go on.
+ * source has no adapter, with a sync already queued or running, or in a company without the plan's outside sources or
+ * the feature its source's records need, is left. One that fails is reported and the rest go on.
  */
 final class SyncDueConnections
 {
@@ -32,7 +32,7 @@ final class SyncDueConnections
         $connections = SourceConnection::withoutGlobalScope(TenantScope::class)->with('tenant')->whereIn('source', array_keys($adapted))->get();
         foreach ($connections as $connection) {
             try {
-                if (! $connection->tenant->hasFeature(Feature::OutsideSources) || ! $this->due($connection, $adapted[$connection->source]->adapter) || ! $this->claim($connection)) {
+                if (! $connection->tenant->hasFeature(Feature::OutsideSources) || ! $adapted[$connection->source]->onPlan($connection->tenant) || ! $this->due($connection, $adapted[$connection->source]->adapter) || ! $this->claim($connection)) {
                     continue;
                 }
                 SyncSourceConnection::dispatch($connection->getKey());

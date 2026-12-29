@@ -2,6 +2,7 @@
 
 namespace App\Catalog;
 
+use App\Assets\CustomFields;
 use App\Auth\Actor;
 use App\Models\Asset;
 use App\Models\AssetField;
@@ -79,7 +80,8 @@ final class TypesAndMakes
             }
 
             if ($from instanceof AssetType) {
-                AssetField::where('asset_type_id', $from->getKey())->get()->each(fn (AssetField $f) => $f->forceFill(['asset_type_id' => $into->getKey()])->save());
+                AssetField::whereHas('types', fn ($q) => $q->whereKey($from->getKey()))->get()->each(fn (AssetField $f) => CustomFields::placeOn($f,
+                    $f->types()->pluck('asset_types.id')->map(fn (int $id) => $id === $from->getKey() ? $into->getKey() : $id)->unique()->values()->all()));
                 $tenant = app(Tenancy::class)->tenant();
                 $years = $tenant->settings['lifecycle_years'] ?? [];
                 if (isset($years[$from->getKey()]) && ! isset($years[$into->getKey()])) {

@@ -18,8 +18,8 @@ use Illuminate\Validation\ValidationException;
  * Adds, renames and deletes a company's connections to outside sources, and turns their auto-apply on or off. A name is
  * unique among one source's connections, every credential the source names is required (one with fixed choices must be
  * one of them), and the client a connection is tied to, if any, is one of the company's. Each needs sources.manage and
- * is logged on the connection, without its credentials. Adding one also needs the plan's outside sources; renaming and
- * deleting do not. A source with an adapter has the credentials tested before the connection is added, and one the
+ * is logged on the connection, without its credentials. Adding one also needs the plan's outside sources, and the
+ * feature the source's records need if it names one; renaming and deleting do not. A source with an adapter has the credentials tested before the connection is added, and one the
  * provider refuses is not added.
  */
 final class SourceConnections
@@ -40,6 +40,7 @@ final class SourceConnections
         if ($found === null || ! $found->needsConnection()) {
             throw ValidationException::withMessages(['source' => 'Choose a source that connects with credentials.']);
         }
+        Authorize::to($actor, 'sources.manage', $found->feature);
         $name = trim($name);
         $credentials = array_map(fn ($value) => is_string($value) ? trim($value) : $value, array_intersect_key($credentials, $found->credentials));
 
@@ -82,7 +83,7 @@ final class SourceConnections
 
     /**
      * Queues a sync of the connection, logged, and marks it as syncing until the sync ends. Needs the plan's outside
-     * sources too.
+     * sources too, and the feature the source's records need if it names one.
      *
      * @throws ValidationException when its source has no adapter, or a sync of it is already queued or running
      */
@@ -93,6 +94,7 @@ final class SourceConnections
         if ($source?->adapter === null) {
             throw ValidationException::withMessages(['connection' => "{$connection->name} is sent its records and cannot be synced from here."]);
         }
+        Authorize::to($actor, 'sources.manage', $source->feature);
         // Claims the connection in one statement, so a second press while a sync is queued or running is refused.
         $claimed = SourceConnection::query()->whereKey($connection->getKey())
             ->where(fn ($query) => $query->whereNull('sync_started_at')->orWhere('sync_started_at', '<=', now()->subMinutes(SourceConnection::SYNC_TIMEOUT_MINUTES)))
