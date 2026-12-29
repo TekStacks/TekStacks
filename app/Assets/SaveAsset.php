@@ -273,7 +273,8 @@ final class SaveAsset
     /**
      * Makes the equipment's MAC addresses the list given: one named by its id is changed, the rest added, and those
      * not listed removed. A single address is added when the equipment does not have it. Any change marks the
-     * equipment updated.
+     * equipment updated, unless it is disposed: disposed equipment never changes, and only an import restores its
+     * addresses.
      *
      * @param  array<string, mixed>  $data
      */
@@ -313,7 +314,7 @@ final class SaveAsset
             $changed = true;
         }
 
-        if ($changed) {
+        if ($changed && ! $asset->isDisposed()) {
             $asset->touch();
         }
     }
