@@ -12,8 +12,8 @@ use Illuminate\Support\Str;
 
 /**
  * A company's named column mapping for spreadsheets of one record type: each column of the file it was saved from, in
- * order, by its header in lower case with the field it goes to (`columns`, null for a column left out), offered on the
- * next upload of that type.
+ * order, by its header in lower case with the field it goes to (`columns`, null for a column left out), and the value
+ * set for each field no column goes to (`defaults`, by field), offered on the next upload of that type.
  */
 class ImportMapping extends Model
 {
@@ -25,7 +25,7 @@ class ImportMapping extends Model
 
     protected function casts(): array
     {
-        return ['columns' => 'array'];
+        return ['columns' => 'array', 'defaults' => 'array'];
     }
 
     /**

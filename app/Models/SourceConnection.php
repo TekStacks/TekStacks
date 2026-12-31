@@ -12,9 +12,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * A company's named connection to an outside source (`source`, a key in Sources), holding the credentials it signs in
- * with, the client its records land in (none: someone picks one on each record), and whether what it sends is
- * applied as it arrives (`auto_apply`, off to start), when it last synced, when a sync of it last started, since
- * when one is running, why its last sync failed, how many syncs in a row have failed and whether that was told. The
+ * with, the client its records land in (none in a company that does not manage clients, or until one is picked), and
+ * whether what it sends is applied as it arrives (`auto_apply`, off to start), when it last synced, when a sync of it
+ * last started, since when one is running, why its last sync failed, how many syncs in a row have failed and whether that was told. The
  * credentials are encrypted, and are never shown on a page or written to the log; the sync times and failures are
  * logged as the sync itself, synced or failed.
  */
@@ -61,6 +61,18 @@ class SourceConnection extends Model
     public function organization(): BelongsTo
     {
         return $this->belongsTo(Organization::class);
+    }
+
+    /** Whether it collects nothing until its client is picked: it has none, in a company that manages clients. */
+    public function needsClient(): bool
+    {
+        return $this->organization_id === null && $this->tenant->managesClients();
+    }
+
+    /** Why it collects nothing while it needs a client. */
+    public function needsClientReason(): string
+    {
+        return "{$this->name} collects nothing until its client is picked on the Sources page.";
     }
 
     /** @return Builder<IncomingUpdate> the updates it sent that are still waiting, failed ones among them, in every client and with none */

@@ -24,7 +24,7 @@
         <div class="space-y-4 lg:col-span-3">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                    <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-100">{{ $current->name }}</h2>
+                    <x-heading :level="2" :title="$current->name" flush />
                     <p class="text-sm text-gray-600 dark:text-gray-400">
                         @if ($current->isAdmin()) Every permission, always.
                         @elseif ($current->isBuiltIn()) A built in role. Change it here, or reset it to the default.

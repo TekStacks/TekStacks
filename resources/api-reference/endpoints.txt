@@ -14,6 +14,8 @@ GET v1/custom-fields
 GET v1/departments
 GET v1/device-library
 GET v1/docs
+GET v1/docs/spaces
+GET v1/docs/spaces/{space}
 GET v1/docs/upload-requests/{upload_request}
 GET v1/docs/{doc}
 GET v1/docs/{doc}/attachments/{attachment}
@@ -46,6 +48,8 @@ GET v1/makes
 GET v1/me
 GET v1/power-circuits
 GET v1/power-circuits/{powerCircuit}
+GET v1/private-networks
+GET v1/private-networks/{privateNetwork}
 GET v1/published-services
 GET v1/published-services/{publishedService}
 GET v1/racks
@@ -86,6 +90,7 @@ PATCH v1/circuits/{circuit}
 PATCH v1/clusters/{cluster}
 PATCH v1/custom-fields/{field}
 PATCH v1/departments/{department}
+PATCH v1/docs/spaces/{space}
 PATCH v1/docs/{doc}
 PATCH v1/employees/{employee}
 PATCH v1/equipment/{asset}
@@ -97,6 +102,7 @@ PATCH v1/links/{link}
 PATCH v1/locations/{location}
 PATCH v1/makes/{make}
 PATCH v1/power-circuits/{powerCircuit}
+PATCH v1/private-networks/{privateNetwork}
 PATCH v1/published-services/{publishedService}
 PATCH v1/racks/{rack}
 PATCH v1/racks/{rack}/items/{item}
@@ -145,6 +151,8 @@ POST v1/departments
 POST v1/departments/{department}/archive
 POST v1/departments/{department}/unarchive
 POST v1/docs
+POST v1/docs/spaces
+POST v1/docs/spaces/{space}/archive
 POST v1/docs/upload-requests
 POST v1/docs/{doc}/archive
 POST v1/docs/{doc}/attachments
@@ -184,6 +192,7 @@ POST v1/makes
 POST v1/makes/{make}/archive
 POST v1/makes/{make}/unarchive
 POST v1/power-circuits
+POST v1/private-networks
 POST v1/published-services
 POST v1/racks
 POST v1/racks/{rack}/items

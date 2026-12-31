@@ -1,5 +1,4 @@
 @php($tel = fn (?string $phone) => $phone ? '<a href="tel:'.e(preg_replace('/[^0-9+]/', '', $phone)).'" class="hover:underline">'.e($phone).'</a>' : null)
-@php($manager = auth()->user()->can('employees.view') ? $location->manager : null)
 <div class="space-y-6">
     <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -76,7 +75,7 @@
 
     <div class="grid gap-6 lg:grid-cols-3">
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Address</h2>
+            <x-heading :level="2" title="Address" flush />
             @if ($lines = $location->addressLines())
                 <address class="mt-3 text-sm not-italic text-gray-800 dark:text-gray-100">
                     @foreach ($lines as $line)<span class="block">{{ $line }}</span>@endforeach
@@ -100,26 +99,13 @@
             @endif
         </section>
 
-        @can('employees.view')
-            <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Branch manager</h2>
-                @if ($manager)
-                    <p class="mt-3 text-sm"><a href="{{ route('employees.show', $manager) }}" class="font-medium text-gray-800 hover:underline dark:text-gray-100">{{ $manager->name }}</a></p>
-                    @if ($manager->job_title)<p class="text-sm text-gray-600 dark:text-gray-400">{{ $manager->job_title }}</p>@endif
-                    <dl class="mt-3 space-y-2 text-sm">
-                        @if ($manager->phone)<div><dt class="text-xs text-gray-500 dark:text-gray-400">Phone</dt><dd>{!! $tel($manager->phone) !!}@if ($manager->extension) <span class="text-gray-500 dark:text-gray-400">ext. {{ $manager->extension }}</span>@endif</dd></div>@endif
-                        @if ($manager->mobile)<div><dt class="text-xs text-gray-500 dark:text-gray-400">Mobile</dt><dd>{!! $tel($manager->mobile) !!}</dd></div>@endif
-                        @if ($manager->email)<div><dt class="text-xs text-gray-500 dark:text-gray-400">Email</dt><dd><a href="mailto:{{ $manager->email }}" class="break-all hover:underline">{{ $manager->email }}</a></dd></div>@endif
-                    </dl>
-                @else
-                    <p class="mt-3 text-sm text-gray-500 dark:text-gray-400">None named</p>
-                @endif
-            </section>
-        @endcan
+        @foreach ($employeeFields as $named)
+            <x-employees.contact-card :label="$named['label']" :employee="$named['employee']" />
+        @endforeach
 
         @if ($custom !== [] || filled($location->notes))
             <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Details</h2>
+                <x-heading :level="2" title="Details" flush />
                 @if ($custom !== [])
                     <dl class="mt-3 space-y-2 text-sm">
                         @foreach ($custom as $row)
@@ -142,7 +128,7 @@
         @php($filter = ['filters' => ['location_id' => ['value' => $location->public_id]]])
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800" x-data="{ copied: false }">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Network</h2>
+                <x-heading :level="2" title="Network" flush />
                 <p class="flex flex-wrap gap-4 text-sm">
                     <a href="{{ route('network.subnets', $filter) }}" class="hover:underline">{{ trans_choice(':count subnet|:count subnets', $network['subnets']->count()) }}</a>
                     <a href="{{ route('network.vlans', $filter) }}" class="hover:underline">{{ trans_choice(':count VLAN|:count VLANs', $network['vlans']->count()) }}</a>
@@ -150,9 +136,76 @@
                     <a href="{{ route('network.racks', $filter) }}" class="hover:underline">{{ trans_choice(':count rack|:count racks', $network['racks']) }}</a>
                 </p>
             </div>
-            <div class="mt-4 grid gap-6 md:grid-cols-2">
+            <div class="mt-4">
+                <x-heading :level="3" title="Circuits" flush />
+                @if ($network['circuits']->isEmpty())
+                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">None with an end here.</p>
+                @else
+                    @php($connections = $network['connections'])
+                    <div class="mt-3 grid gap-6 md:grid-cols-2">
+                        @if ($connections['connected'] !== [])
+                            <div class="min-w-0">
+                                <x-heading :level="4" title="Connected locations" flush />
+                                <div class="mt-1 space-y-3">
+                                    @foreach ($connections['connected'] as $group)
+                                        <div wire:key="connected-{{ $group['location']->public_id }}">
+                                            <p class="text-sm break-words"><a href="{{ route('locations.show', $group['location']) }}" class="font-medium text-gray-800 hover:underline dark:text-gray-100">{{ $group['location']->name }}</a></p>
+                                            <x-network.location-circuits :circuits="$group['circuits']" class="border-l border-gray-200 pl-3 dark:border-gray-700/60" />
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endif
+                        @if ($connections['networks'] !== [])
+                            <div class="min-w-0">
+                                <x-heading :level="4" title="Private networks" flush />
+                                <div class="mt-1 space-y-3">
+                                    @foreach ($connections['networks'] as $group)
+                                        <div wire:key="network-{{ $group['network']->public_id }}">
+                                            <p class="text-sm break-words"><a href="{{ route('network.private-networks', ['tableSearch' => $group['network']->name]) }}" class="font-medium text-gray-800 hover:underline dark:text-gray-100">{{ $group['network']->name }}</a></p>
+                                            <div class="border-l border-gray-200 pl-3 dark:border-gray-700/60">
+                                                <x-network.location-circuits :circuits="$group['circuits']" />
+                                                @if ($group['others'] === [])
+                                                    <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">No other location is on it yet.</p>
+                                                @else
+                                                    <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">Also on it</p>
+                                                    <x-network.location-names :locations="$group['others']" />
+                                                @endif
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endif
+                        @if ($connections['internet'] !== [] || $connections['through'] !== [] || $connections['serves'] !== [])
+                            <div class="min-w-0">
+                                <x-heading :level="4" title="Internet" flush />
+                                @if ($connections['internet'] !== [])
+                                    <x-network.location-circuits :circuits="$connections['internet']" />
+                                @endif
+                                @foreach (['through' => 'Goes online through', 'serves' => 'Online through this location'] as $list => $lead)
+                                    @if ($connections[$list] !== [])
+                                        @php($first = $connections['internet'] === [] && ($list === 'through' || $connections['through'] === []))
+                                        <p @class(['text-sm text-gray-500 dark:text-gray-400', 'mt-1' => $first, 'mt-3' => ! $first])>{{ $lead }}</p>
+                                        <x-network.location-names :locations="$connections[$list]" />
+                                    @endif
+                                @endforeach
+                            </div>
+                        @endif
+                        @foreach (['open' => 'No other location recorded', 'disconnected' => 'Disconnected'] as $list => $heading)
+                            @if ($connections[$list] !== [])
+                                <div class="min-w-0">
+                                    <x-heading :level="4" :title="$heading" flush />
+                                    <x-network.location-circuits :circuits="$connections[$list]" />
+                                </div>
+                            @endif
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+            <div class="mt-6 grid gap-6 md:grid-cols-2">
                 <div>
-                    <h3 class="text-xs font-semibold text-gray-500 dark:text-gray-400">Subnets</h3>
+                    <x-heading :level="3" title="Subnets" flush />
                     @if ($network['subnets']->isEmpty())
                         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">None recorded here.</p>
                     @else
@@ -167,7 +220,7 @@
                     @endif
                 </div>
                 <div>
-                    <h3 class="text-xs font-semibold text-gray-500 dark:text-gray-400">VLANs</h3>
+                    <x-heading :level="3" title="VLANs" flush />
                     @if ($network['vlans']->isEmpty())
                         <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">None recorded here.</p>
                     @else
@@ -182,25 +235,10 @@
                         </ul>
                     @endif
                 </div>
-                <div>
-                    <h3 class="text-xs font-semibold text-gray-500 dark:text-gray-400">Circuits</h3>
-                    @if ($network['circuits']->isEmpty())
-                        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">None with an end here.</p>
-                    @else
-                        <ul class="mt-1 space-y-1 text-sm">
-                            @foreach ($network['circuits'] as $circuit)
-                                <li class="flex flex-wrap items-baseline justify-between gap-2">
-                                    <a href="{{ route('network.circuits.show', $circuit) }}" class="hover:underline">{{ $circuit->label() }}</a>
-                                    <span class="text-gray-500 dark:text-gray-400">{{ collect([$circuit->speed, $circuit->statusLabel()])->filter()->join(' · ') }}</span>
-                                </li>
-                            @endforeach
-                        </ul>
-                    @endif
-                </div>
             </div>
             <div class="mt-4">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                    <h3 class="text-xs font-semibold text-gray-500 dark:text-gray-400">Rooms and racks</h3>
+                    <x-heading :level="3" title="Rooms and racks" flush />
                     {{ $this->addRoomAction }}
                 </div>
                 @if ($network['rooms']->isEmpty() && $network['loose']->isEmpty())
@@ -221,7 +259,7 @@
                     <pre class="mermaid">{{ $network['diagram'] }}</pre>
                 </div>
                 <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400">
-                    <span>Drawn from the records each time: circuits here, network equipment here, and their connections.</span>
+                    <span>Drawn from the records each time: circuits here and where they go, network equipment here, and their connections.</span>
                     <x-filament::button size="xs" color="gray" x-on:click="navigator.clipboard.writeText($refs.source.value); copied = true; setTimeout(() => copied = false, 1500)">
                         <span x-show="! copied">Copy as Mermaid</span><span x-show="copied" x-cloak>Copied</span>
                     </x-filament::button>
@@ -236,7 +274,7 @@
     <div class="grid gap-6 lg:grid-cols-2">
         @if ($employees !== null)
             <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">People</h2>
+                <x-heading :level="2" title="People" flush />
                 @if ($employees->isEmpty())
                     <p class="mt-4 text-sm text-gray-500 dark:text-gray-400">Nobody works here yet.</p>
                 @else
@@ -254,7 +292,7 @@
 
         @if ($equipment !== null)
             <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Equipment</h2>
+                <x-heading :level="2" title="Equipment" flush />
                 @if ($equipment->isEmpty())
                     <p class="mt-4 text-sm text-gray-500 dark:text-gray-400">No equipment kept here.</p>
                 @else

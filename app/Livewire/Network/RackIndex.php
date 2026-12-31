@@ -9,7 +9,6 @@ use App\Models\Rack;
 use App\Models\Room;
 use App\Network\Racks;
 use App\Support\PublicIds;
-use App\Tenancy\Tenancy;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Forms\Components\Select;
@@ -82,7 +81,7 @@ class RackIndex extends Component implements HasActions, HasSchemas, HasTable
             ])
             ->headerActions([
                 Action::make('create')->label('Add rack')
-                    ->visible(fn () => auth()->user()->can('network.manage') && ! app(Tenancy::class)->viewingAllOrganizations())
+                    ->visible(fn () => auth()->user()->can('network.manage'))
                     ->schema(self::fields())
                     ->action(function (array $data) {
                         $rack = app(Racks::class)->add(auth()->user(), $data);

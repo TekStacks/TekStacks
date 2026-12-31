@@ -6,6 +6,7 @@ use App\Inbox\KeptInInbox;
 use App\Models\License;
 use App\Models\Tenant;
 use App\Notifications\Concerns\Greets;
+use App\Support\RecordLink;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -37,7 +38,7 @@ class LicenseRenewalReminder extends Notification implements KeptInInbox
             $mail->line('It was bought from '.$license->vendor->name.($license->order_number ? ", order {$license->order_number}" : '').'.');
         }
 
-        return $mail->action('Open the license', $this->tenant->url('/software/'.$license->software->public_id))
+        return $mail->action('Open the license', RecordLink::for($this->tenant, $license))
             ->line($this->listed
                 ? "You are on {$this->whose} list for renewal reminders. An Admin can change it in Settings, Renewal reminders."
                 : "You are on this license's reminder list. To stop, open it and choose Stop reminding me.");

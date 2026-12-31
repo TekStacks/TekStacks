@@ -113,7 +113,6 @@ class Tasks extends Component implements HasActions, HasSchemas, HasTable
             ])
             ->headerActions([
                 Action::make('create')->label('Add task')
-                    ->visible(fn () => ! app(Tenancy::class)->viewingAllOrganizations())
                     ->schema(self::fields())
                     ->action(function (array $data) {
                         app(TaskWrites::class)->add(auth()->user(), $data);

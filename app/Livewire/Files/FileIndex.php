@@ -36,7 +36,7 @@ class FileIndex extends Component implements HasActions, HasSchemas, HasTable
 
     public function table(Table $table): Table
     {
-        $canManage = fn () => auth()->user()->can('files.manage') && ! app(Tenancy::class)->viewingAllOrganizations();
+        $canManage = fn () => auth()->user()->can('files.manage');
 
         return $table
             ->query(File::query()->with('updatedBy'))

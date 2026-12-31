@@ -26,6 +26,7 @@ use App\Models\Location;
 use App\Models\Manufacturer;
 use App\Models\Organization;
 use App\Models\PowerCircuit;
+use App\Models\PrivateNetwork;
 use App\Models\PublishedService;
 use App\Models\Rack;
 use App\Models\Room;
@@ -86,6 +87,8 @@ final class ExampleIds
             'range' => $subnet?->ranges()->orderBy('id')->value('public_id'),
             'address' => $subnet?->addresses()->reorder('id')->value('public_id'),
             'circuit' => $first(Circuit::class)?->public_id,
+            // An id of the right shape when there is no private network to take one from.
+            'privateNetwork' => $first(PrivateNetwork::class)?->public_id ?? 'pvn_Qm7Tz2KpWx',
             'publishedService' => $first(PublishedService::class)?->public_id,
             'cluster' => $first(Cluster::class)?->public_id,
             'link' => $first(Link::class)?->public_id,
@@ -98,6 +101,7 @@ final class ExampleIds
             'feed' => $asset?->powerFeeds()->orderBy('id')->value('public_id'),
             'cable' => $first(Connection::class)?->public_id,
             'number' => '1',
+            'space' => $doc?->space?->public_id,
             'doc' => $doc?->public_id,
             'revision' => $doc?->revisions()->reorder('id')->value('public_id'),
             'attachment' => $first(DocAttachment::class)?->public_id,

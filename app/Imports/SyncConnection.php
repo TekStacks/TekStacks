@@ -19,8 +19,8 @@ use Throwable;
  * synced, logged on the connection with what each record type proposed, and clears the count of failures. A sync that
  * fails keeps the reason on the connection, logged as failed, and the third in a row tells the people who manage
  * sources. A provider that says try later is not counted, and the TryLater is thrown on. Two syncs of one connection
- * never run at once: one that finds another running does nothing. A connection whose source has no adapter is left as
- * it is. However the sync ends, the connection no longer reads as syncing.
+ * never run at once: one that finds another running does nothing. A connection whose source has no adapter, or
+ * that has no client yet, is left as it is. However the sync ends, the connection no longer reads as syncing.
  */
 final class SyncConnection
 {
@@ -37,7 +37,7 @@ final class SyncConnection
     {
         $source = $this->sources->all()[$connection->source] ?? null;
         $adapter = $source?->adapter;
-        if ($adapter === null) {
+        if ($adapter === null || $connection->needsClient()) {
             return;
         }
         $lock = self::lock($connection);

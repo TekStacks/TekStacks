@@ -14,7 +14,7 @@
     @if ($room->notes)<section class="rounded-xl bg-white p-6 text-sm whitespace-pre-line shadow-xs dark:bg-gray-800">{{ $room->notes }}</section>@endif
 
     <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-        <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Racks</h2>
+        <x-heading :level="2" title="Racks" flush />
         @if ($room->racks->isEmpty())
             <p class="mt-2 text-sm text-gray-500">No racks in this room. Add one, then place equipment at {{ $room->location->name }} in it.</p>
         @else
@@ -32,7 +32,7 @@
 
     <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
         <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Power</h2>
+            <x-heading :level="2" title="Power" flush />
             {{ $this->addCircuitAction }}
         </div>
         @if ($power === [])
@@ -65,7 +65,7 @@
     </section>
 
     <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-        <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Equipment in this room</h2>
+        <x-heading :level="2" title="Equipment in this room" flush />
         @if ($equipment->isEmpty())
             <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">None yet. Choose this room on a piece of equipment, under its location.</p>
         @else
@@ -79,7 +79,7 @@
 
     @if ($circuits->isNotEmpty())
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Network circuits at {{ $room->location->name }}</h2>
+            <x-heading :level="2" :title="'Network circuits at '.$room->location->name" flush />
             <ul class="mt-3 divide-y divide-gray-100 text-sm dark:divide-gray-700/60">
                 @foreach ($circuits as $circuit)
                     <li class="flex justify-between gap-2 py-1.5"><a href="{{ route('network.circuits.show', $circuit) }}" class="hover:underline">{{ $circuit->label() }}</a><span class="text-gray-500">{{ $circuit->speed }}</span></li>

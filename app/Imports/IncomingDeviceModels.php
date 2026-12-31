@@ -46,6 +46,20 @@ final class IncomingDeviceModels
     }
 
     /**
+     * The makes and the types TekStacks knows, by what a row carries, or null for any other field.
+     *
+     * @return array<string, string>|null
+     */
+    public static function options(string $field): ?array
+    {
+        return match ($field) {
+            'make' => DeviceFields::makes(),
+            'type_key' => DeviceFields::types(),
+            default => null,
+        };
+    }
+
+    /**
      * The rules a row's fields are held to besides their own: a make and type TekStacks knows, and the maker's https page.
      *
      * @return array<string, list<mixed>>

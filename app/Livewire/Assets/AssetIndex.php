@@ -62,12 +62,10 @@ class AssetIndex extends Component implements HasActions, HasSchemas, HasTable
         $shown = fn (string $field) => $tenant->showsAssetField($field);
 
         return $table
-            ->query(Asset::query()->with(['type', 'manufacturer', 'currentCustody.employee.department', 'organization', 'location', 'department', 'statusLabel']))
+            ->query(Asset::query()->with(['type', 'manufacturer', 'currentCustody.employee.department', 'location', 'department', 'statusLabel']))
             ->recordUrl(fn (Asset $asset) => route('assets.show', $asset))
             ->defaultSort('created_at', 'desc')
             ->columns([
-                TextColumn::make('organization.name')->label('Client')->sortable()
-                    ->visible(fn () => app(Tenancy::class)->viewingAllOrganizations()),
                 TextColumn::make('asset_tag')->visible($shown('asset_tag'))->label('Tag')->searchable()->sortable()->placeholder('Untagged'),
                 TextColumn::make('type.name')->label('Type')->sortable(),
                 TextColumn::make('manufacturer.name')->visible($shown('manufacturer_id'))->label('Make')->sortable(),
@@ -122,7 +120,7 @@ class AssetIndex extends Component implements HasActions, HasSchemas, HasTable
                 PrintLabels::unprintedAction(),
                 Action::make('create')->label('Add equipment')
                     ->url(route('assets.create'))
-                    ->visible(fn () => auth()->user()->can('create', Asset::class) && ! app(Tenancy::class)->viewingAllOrganizations()),
+                    ->visible(fn () => auth()->user()->can('create', Asset::class)),
             ])
             ->recordActions(RowActions::icons([
                 AssetActions::assign(),
@@ -132,7 +130,6 @@ class AssetIndex extends Component implements HasActions, HasSchemas, HasTable
                     ->url(fn (Asset $asset) => route('assets.edit', $asset))
                     ->visible(fn (Asset $asset) => auth()->user()->can('update', $asset)),
             ]))
-            ->description(fn () => app(Tenancy::class)->viewingAllOrganizations() ? 'Every client. Pick one in the switcher to add equipment.' : null)
             ->toolbarActions([
                 PrintLabels::bulkAction(),
                 StatusTag::bulkAction(),

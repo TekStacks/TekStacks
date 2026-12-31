@@ -19,6 +19,7 @@ use App\Models\Rack;
 use App\Models\Room;
 use App\Models\Subnet;
 use App\Models\Vlan;
+use App\Network\LocationConnections;
 use App\Network\LocationDiagram;
 use App\Network\Rooms;
 use App\Tenancy\Tenancy;
@@ -33,7 +34,7 @@ use Livewire\Component;
 use Livewire\WithFileUploads;
 
 /**
- * One site: its address, phones, branch manager, notes and custom fields, the
+ * One site: its address, phones, notes and custom fields, a contact card for each Employee field, the
  * people who work there and the equipment kept there, each shown only to those who may see it, and with the Network
  * feature its subnets, circuits, rooms and racks and a diagram drawn from them. With Files, one image at the top, such as
  * the front of the building: uploaded, or taken with a phone.
@@ -61,7 +62,7 @@ class LocationShow extends Component implements HasActions, HasSchemas
 
     private function canSetImage(): bool
     {
-        return $this->canSeeImage() && auth()->user()->can('files.manage') && ! app(Tenancy::class)->viewingAllOrganizations();
+        return $this->canSeeImage() && auth()->user()->can('files.manage');
     }
 
     /** Sets the image: turned upright, location and camera details removed. It replaces the one before. */
@@ -133,12 +134,16 @@ class LocationShow extends Component implements HasActions, HasSchemas
             return null;
         }
         $id = $this->location->getKey();
+        $ends = ['aLocation', 'zLocation', 'aAsset.location', 'zAsset.location'];
+        $circuits = Circuit::withEndAt($id)->with(['vendor', ...$ends, 'privateNetwork.circuits' => fn ($q) => $q->with($ends), 'upstream' => fn ($q) => $q->with($ends), 'downstream' => fn ($q) => $q->with($ends)])
+            ->orderByRaw("field(status, 'active', 'planned', 'disconnected')")->orderBy('id')->get();
 
         return [
             'diagram' => app(LocationDiagram::class)->for($this->location),
             'subnets' => Subnet::atLocation($this->location)->with('circuit.vendor')->orderBy('version')->orderBy('range_start')->get(),
             'vlans' => Vlan::atLocation($this->location)->with('locations')->orderBy('number')->get(),
-            'circuits' => Circuit::where(fn ($q) => $q->where('a_location_id', $id)->orWhere('z_location_id', $id))->with(['vendor', 'aLocation', 'zLocation'])->get(),
+            'circuits' => $circuits,
+            'connections' => app(LocationConnections::class)->for($this->location, $circuits),
             'racks' => Rack::where('location_id', $id)->count(),
             'rooms' => Room::where('location_id', $id)->withCount('racks')->orderBy('name')->get(),
             'loose' => Rack::where('location_id', $id)->whereNull('room_id')->orderBy('name')->get(),
@@ -197,10 +202,11 @@ class LocationShow extends Component implements HasActions, HasSchemas
     {
         $user = auth()->user();
 
-        $this->location->load(['manager', 'image']);
+        $this->location->load('image');
 
         return view('livewire.locations.show', [
             'custom' => CustomValues::rows('location', $this->location->custom),
+            'employeeFields' => CustomValues::employeeCards('location', $this->location->custom),
             'employees' => $user->can('employees.view')
                 ? Employee::current()->where('location_id', $this->location->getKey())->with('department')->orderBy('name')->get()
                 : null,

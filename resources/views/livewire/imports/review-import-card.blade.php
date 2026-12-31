@@ -10,7 +10,7 @@
 <li wire:key="card-{{ $row->public_id }}" class="space-y-3 px-4 py-4 {{ $tint }}">
     <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
-            <span class="font-medium text-gray-800 dark:text-gray-100">Row {{ $row->row }}</span>
+            @include('livewire.imports.review-import-tick')
             @include('livewire.imports.review-import-labels')
         </div>
         <div class="flex shrink-0 items-center gap-2">

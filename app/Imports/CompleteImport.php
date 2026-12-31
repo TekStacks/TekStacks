@@ -25,7 +25,7 @@ use Throwable;
  * Completes a spreadsheet import under review: queues it, then applies each ready row through its record type's write
  * class as an incoming update from the spreadsheet source, applied at once as the person completing it, after adding
  * the list values the rows name that the company lacks. A row the write class refuses stays with why, as one to fix,
- * and the rest still apply. A skipped row, and one with nothing left to write, is dropped; a matched one with nothing
+ * and the rest still apply. An Employee cell that names nobody is left out and listed with why. A skipped row, and one with nothing left to write, is dropped; a matched one with nothing
  * to write links its record to the spreadsheet's id for it. The file's value for a field where the record's was kept
  * is remembered, so a later file sending it unchanged does not propose it. A row whose record changed after the file
  * was read is read again against it, its choices dropped, and waits for a decision when one is left to make; no row
@@ -76,6 +76,9 @@ final class CompleteImport
         $apply = app(ApplyIncomingUpdate::class);
         $results = ['applied' => 0, 'unchanged' => 0, 'skipped' => 0, 'stale' => 0, 'refused' => []];
         $unlisted = $this->addLists($user, $batch);
+        $employees = EmployeeCells::of($type, $user);
+        // The rows an earlier run wrote are gone, so what it listed is kept.
+        $unmatched = $batch->results['unmatched'] ?? [];
 
         foreach (ImportRow::query()->where('import_batch_id', $batch->getKey())->lazyById(200) as $row) {
             if ($row->skipped) {
@@ -92,7 +95,7 @@ final class CompleteImport
 
                 continue;
             }
-            $read = ReviewImportRow::read($row, $batch);
+            $read = ReviewImportRow::read($user, $row, $batch);
             if ($read['status'] === 'invalid') {
                 $results['refused'][] = self::refuse($row, $type, ValidationException::withMessages($read['errors'] ?: ['row' => $read['reason']]));
 
@@ -113,6 +116,7 @@ final class CompleteImport
                     $row->delete();
                 });
                 $results['unchanged']++;
+                array_push($unmatched, ...self::unmatched($row, $employees));
 
                 continue;
             }
@@ -121,7 +125,7 @@ final class CompleteImport
                 DB::transaction(function () use ($user, $batch, $row, $values, $kept, $apply) {
                     $update = (new IncomingUpdate)->forceFill(['import_batch_id' => $batch->getKey(), 'source' => 'spreadsheet', 'row' => $row->row,
                         'record_type' => $batch->record_type, 'kind' => $row->record_id === null ? 'new' : 'changed', 'record_id' => $row->record_id,
-                        'source_record_id' => StageRows::sourceIdOf($batch->record_type, $batch->match_on, RecordTypes::open($batch->record_type, $row->effective())),
+                        'source_record_id' => StageRows::sourceIdOf($batch->record_type, $batch->match_on, RecordTypes::open($batch->record_type, ReviewImportRow::carried($row, $batch))),
                         'values' => $values]);
                     $update->save();
                     $apply->applyImported($user, $update);
@@ -129,6 +133,7 @@ final class CompleteImport
                     $row->delete();
                 });
                 $results['applied']++;
+                array_push($unmatched, ...self::unmatched($row, $employees));
             } catch (ValidationException|AuthorizationException|Conflict $e) {
                 $results['refused'][] = self::refuse($row, $type, $e);
             } catch (Throwable $e) {
@@ -137,6 +142,9 @@ final class CompleteImport
             }
         }
 
+        if ($unmatched !== []) {
+            $results['unmatched'] = $unmatched;
+        }
         if ($results['stale'] > 0) {
             StageRows::reflag($batch);
         }
@@ -144,6 +152,16 @@ final class CompleteImport
         $batch->forceFill(['state' => $left ? 'done' : 'completed', 'results' => $results])->save();
 
         return $batch;
+    }
+
+    /**
+     * Each Employee cell of a written row that names nobody, with why it is not filled in.
+     *
+     * @return list<array{row: int, reason: string}>
+     */
+    private static function unmatched(ImportRow $row, EmployeeCells $employees): array
+    {
+        return array_map(fn (string $reason) => ['row' => $row->row, 'reason' => $reason], array_values($employees->unmatched($row->effective())));
     }
 
     /**
@@ -230,7 +248,7 @@ final class CompleteImport
     private static function link(ImportBatch $batch, ImportRow $row): void
     {
         $record = $row->record_id === null ? null : RecordWriters::MODELS[$batch->record_type]::query()->whereKey($row->record_id)->first();
-        $sourceId = StageRows::sourceIdOf($batch->record_type, $batch->match_on, RecordTypes::open($batch->record_type, $row->effective()));
+        $sourceId = StageRows::sourceIdOf($batch->record_type, $batch->match_on, RecordTypes::open($batch->record_type, ReviewImportRow::carried($row, $batch)));
         if ($record === null || $sourceId === null) {
             return;
         }

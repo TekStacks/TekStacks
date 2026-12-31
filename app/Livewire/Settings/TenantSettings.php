@@ -176,12 +176,12 @@ class TenantSettings extends Component implements HasActions, HasSchemas
                         ->options(fn () => User::whereNull('deactivated_at')->orderBy('name')->pluck('name', 'public_id'))
                         ->placeholder('Every Admin'),
                     Toggle::make('qr_public_view')->label('Show details on the page')->live()
-                        ->helperText('Off: the page names no company and shows nothing about the equipment. On: your company or client name, logo and the fields below.'),
+                        ->helperText(fn () => 'Off: the page names no company and shows nothing about the equipment. On: your company '.(app(Tenancy::class)->tenant()->managesClients() ? 'or client ' : '').'name, logo and the fields below.'),
                     Grid::make(1)->visible(fn (Get $get) => (bool) $get('qr_public_view'))->schema([
                         CheckboxList::make('qr_fields')->label('Fields')->options(QrCodeController::FIELDS)->columns(4)->live()
                             ->helperText('Serial number is off by default: with the model, it lets someone claim warranty service or register the equipment to themselves.'),
                         Textarea::make('qr_message')->label('Message')->rows(2)->maxLength(300)->required()->live(onBlur: true)
-                            ->helperText('{company} becomes your company or client name, {device} the type of equipment.'),
+                            ->helperText(fn () => '{company} becomes your company '.(app(Tenancy::class)->tenant()->managesClients() ? 'or client ' : '').'name, {device} the type of equipment.'),
                         TextInput::make('qr_contact')->label('Contact shown')->maxLength(120)->live(onBlur: true)
                             ->helperText('A shared address or phone, such as helpdesk@ or the front desk. Leave blank to show none.'),
                     ]),

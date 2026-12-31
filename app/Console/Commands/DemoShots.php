@@ -108,7 +108,7 @@ class DemoShots extends Command
                 'mobileActions' => [['eval' => self::keepColumns(['Tag', 'Type', 'Status', 'Assigned to'])]]],
             $asset ? ['name' => 'equipment-history', 'path' => '/assets/'.$asset->getRouteKey(), 'crop' => 'all:[data-shot=history] > *', 'pad' => 24, 'maxHeight' => 640, 'mobileHeight' => 310] : null,
             $offboarding ? ['name' => 'checklist', 'path' => '/checklists/'.$offboarding->getRouteKey(), 'maxHeight' => 760] : null,
-            // The tree (search, Pinned, folders) beside the page's diagram.
+            // The space's tree (search, pages) beside the page's diagram.
             $doc ? ['name' => 'docs-page', 'path' => '/docs/'.$doc->getRouteKey(), 'crop' => ['#docs-tree', 'pre.mermaid'], 'pad' => 12, 'wait' => 4000, 'maxHeight' => 900] : null,
             // The top of both faces: the Top of Rack switch and the firewall in front, the side rail PDUs behind. Small
             // screens get the front face and its labels alone.

@@ -8,13 +8,14 @@ use App\Models\Circuit;
 use App\Models\CircuitMap;
 use App\Models\File;
 use App\Models\Location;
+use App\Models\PrivateNetwork;
 use App\Tenancy\Tenancy;
 use App\Writes\Authorize;
 use Illuminate\Support\Facades\Validator;
 
 /**
  * The circuit map: the current client's circuits drawn between their locations, with an Internet cloud that every
- * internet circuit reaches, and the positions people dragged the locations to. Read with network.view, placed and reset
+ * internet circuit reaches and a cloud for each private network, and the positions people dragged them to. Read with network.view, placed and reset
  * with network.manage, both on the plan's Network. Positions are screen state for the map only; the API and assistants
  * have no part in them.
  */
@@ -26,28 +27,25 @@ final class CircuitMaps
     private const LIMIT = 100000;
 
     /**
-     * Every location a circuit reaches, the Internet cloud when an internet circuit exists, each circuit as a line, and
-     * the circuits that cannot be drawn because an end is not recorded. One client at a time: viewing all clients
-     * draws nothing, since each client's map is its own.
+     * Every location a circuit reaches, the Internet cloud when an internet circuit exists, each private network a
+     * circuit runs into, each circuit as a line, and the circuits that cannot be drawn because an end is not recorded,
+     * with the end that is, for the client in view.
      *
-     * @return array{nodes: list<array<string, mixed>>, edges: list<array<string, mixed>>, loose: list<array<string, mixed>>, positions: object, needsClient: bool}
+     * @return array{nodes: list<array<string, mixed>>, edges: list<array<string, mixed>>, loose: list<array<string, mixed>>, positions: object}
      */
     public function data(?Actor $actor): array
     {
         Authorize::to($actor, 'network.view', Feature::Network);
-        if (app(Tenancy::class)->viewingAllOrganizations()) {
-            return ['nodes' => [], 'edges' => [], 'loose' => [], 'positions' => (object) [], 'needsClient' => true];
-        }
 
-        $circuits = Circuit::with(['vendor', 'aLocation', 'zLocation', 'aAsset.location', 'zAsset.location'])
+        $circuits = Circuit::with(['vendor', 'aLocation', 'zLocation', 'aAsset.location', 'zAsset.location', 'privateNetwork'])
             ->orderByRaw("field(status, 'active', 'planned', 'disconnected')")->orderBy('kind')->get();
 
         $nodes = [];
         $edges = [];
         $loose = [];
         foreach ($circuits as $circuit) {
-            $a = $circuit->aLocation ?? $circuit->aAsset?->location;
-            $z = $circuit->zLocation ?? $circuit->zAsset?->location;
+            $a = $circuit->endLocation('a');
+            $z = $circuit->endLocation('z');
             if (in_array($circuit->kind, Circuit::TO_PROVIDER, true)) {
                 // An internet or cellular circuit runs from its location to the internet, whichever end the location
                 // was recorded on.
@@ -57,20 +55,29 @@ final class CircuitMaps
                 $nodes[$location->public_id] ??= $this->locationNode($location);
             }
 
-            $target = $z?->public_id ?? (in_array($circuit->kind, Circuit::TO_PROVIDER, true) ? self::INTERNET : null);
+            $network = $z === null ? $circuit->privateNetwork : null;
+            $target = $z?->public_id ?? $network?->public_id ?? (in_array($circuit->kind, Circuit::TO_PROVIDER, true) ? self::INTERNET : null);
             if ($a === null || $target === null) {
-                $loose[] = [...$this->circuit($circuit), 'reason' => $a === null && $z === null ? 'Neither end is at a location' : 'One end is not at a location'];
+                $loose[] = [...$this->circuit($circuit), 'source' => ($a ?? $z ?? $network)?->public_id, 'reason' => match (true) {
+                    $network !== null => 'It does not start at a location',
+                    $a === null && $z === null => 'Neither end is at a location',
+                    $z === null && isset(PrivateNetwork::KINDS[$circuit->kind]) => 'No second location or private network',
+                    default => 'One end is not at a location',
+                }];
 
                 continue;
             }
             if ($target === self::INTERNET) {
                 $nodes[self::INTERNET] ??= ['id' => self::INTERNET, 'name' => 'Internet', 'type' => 'internet'];
+            } elseif ($network !== null) {
+                $nodes[$target] ??= ['id' => $target, 'name' => $network->name, 'type' => 'network'];
             }
             $edges[] = [...$this->circuit($circuit), 'source' => $a->public_id, 'target' => $target];
         }
 
         $nodes = $this->withImages($actor, array_values($nodes));
-        usort($nodes, fn (array $x, array $y) => [$x['type'] === 'internet' ? 0 : 1, $x['name']] <=> [$y['type'] === 'internet' ? 0 : 1, $y['name']]);
+        $order = ['internet' => 0, 'network' => 1, 'location' => 2];
+        usort($nodes, fn (array $x, array $y) => [$order[$x['type']], $x['name']] <=> [$order[$y['type']], $y['name']]);
         $ids = array_column($nodes, 'id');
 
         return [
@@ -78,12 +85,11 @@ final class CircuitMaps
             'edges' => $edges,
             'loose' => $loose,
             'positions' => (object) array_intersect_key(CircuitMap::first()?->positions ?? [], array_flip($ids)),
-            'needsClient' => false,
         ];
     }
 
     /**
-     * Keeps where someone dragged locations to: positions by node id, merged into those already kept.
+     * Keeps where someone dragged locations and clouds to: positions by node id, merged into those already kept.
      *
      * @param  array<string, mixed>  $positions  {"loc_...": {"x": 10, "y": 20}}
      */
@@ -98,7 +104,8 @@ final class CircuitMaps
             'positions.*.y' => ['required', 'numeric', 'between:-'.self::LIMIT.','.self::LIMIT],
         ])->validate();
 
-        $known = [self::INTERNET, ...Location::whereIn('public_id', array_keys($positions))->pluck('public_id')->all()];
+        $known = [self::INTERNET, ...Location::whereIn('public_id', array_keys($positions))->pluck('public_id'),
+            ...PrivateNetwork::whereIn('public_id', array_keys($positions))->pluck('public_id')];
         $positions = array_intersect_key($positions, array_flip($known));
         if ($positions === []) {
             return;
@@ -167,7 +174,7 @@ final class CircuitMaps
         return [
             'id' => $circuit->public_id,
             'label' => $circuit->label(),
-            'provider' => $circuit->vendor?->name ?? 'No provider',
+            'provider' => $circuit->providerName() ?? 'No provider',
             'kind' => $circuit->kind,
             'kindLabel' => $circuit->kindLabel(),
             'status' => $circuit->status,

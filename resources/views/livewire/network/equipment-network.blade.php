@@ -1,6 +1,6 @@
 <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
     <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Network</h2>
+        <x-heading :level="2" title="Network" flush />
         <div class="flex flex-wrap items-center gap-2">
             {{ $this->setRoleAction }}
             {{ $this->placeInRackAction }}
@@ -64,7 +64,7 @@
 
     @if ($panel && $panel['ports'] !== [])
         <div class="mt-5 flex flex-wrap items-center justify-between gap-2">
-            <h3 class="text-xs text-gray-500 dark:text-gray-400">Ports</h3>
+            <x-heading :level="3" title="Ports" flush />
             <a href="{{ route('network.ports', $asset) }}" class="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">Open the port map</a>
         </div>
         <a href="{{ route('network.ports', $asset) }}" class="mt-2 block overflow-x-auto" title="Open the port map">
@@ -77,7 +77,7 @@
 
     @if ($feeds->isNotEmpty() || $powers->isNotEmpty() || $asset->power_watts || auth()->user()->can('network.manage'))
         <div class="mt-5 flex flex-wrap items-center justify-between gap-2">
-            <h3 class="text-xs text-gray-500 dark:text-gray-400">Power{{ $asset->power_watts ? ', draws '.number_format($asset->power_watts).' W' : '' }}{{ $asset->power_capacity_w ? ', supplies up to '.number_format($asset->power_capacity_w).' W' : '' }}</h3>
+            <x-heading :level="3" :title="'Power'.($asset->power_watts ? ', draws '.number_format($asset->power_watts).' W' : '').($asset->power_capacity_w ? ', supplies up to '.number_format($asset->power_capacity_w).' W' : '')" flush />
             {{ $this->addFeedAction }}
         </div>
         @if ($feeds->isEmpty())
@@ -98,7 +98,7 @@
     @endif
 
     @if ($connections->isNotEmpty())
-        <h3 class="mt-5 text-xs text-gray-500 dark:text-gray-400">Connections</h3>
+        <x-heading :level="3" title="Connections" flush class="mt-5" />
         <ul class="mt-1 divide-y divide-gray-100 text-sm dark:divide-gray-700/60">
             @foreach ($connections as $connection)
                 @php($here = $connection->endOf($asset))

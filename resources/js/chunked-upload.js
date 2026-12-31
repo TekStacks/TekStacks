@@ -54,7 +54,7 @@ export function registerChunkedUpload(Alpine) {
                     this.progress = Math.min(100, Math.round(((offset + chunk) / this.file.size) * 100));
                 }
                 this.finishingText = config.finishing;
-                const done = await this.post(`${base}/finish`, { name: this.name || null, description: this.description || null, file: config.fileId, note: config.fileId ? 'New upload' : null });
+                const done = await this.post(`${base}/finish`, { name: this.name || null, description: this.description || null, file: config.fileId, circuit: config.circuit, note: config.fileId ? 'New upload' : null });
                 if (done.url) {
                     window.location.href = done.url;
                 } else {

@@ -58,7 +58,7 @@
                 </div>
                 <article class="px-4 py-4 sm:px-6 md:px-5">
                     <header class="mb-4">
-                        <h2 class="text-xl font-bold leading-snug text-gray-800 dark:text-gray-100">{{ $current->subject }}</h2>
+                        <x-heading :level="2" :title="$current->subject" flush />
                         <time class="text-xs font-medium text-gray-500">{{ $current->created_at->local()->toDayDateTimeString() }}</time>
                     </header>
                     <div class="space-y-3 text-sm text-gray-800 dark:text-gray-100">

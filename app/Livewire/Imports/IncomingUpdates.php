@@ -6,6 +6,7 @@ use App\Filament\Action;
 use App\Filament\Concerns\InteractsWithPublicIdTable;
 use App\Imports\ApplyIncomingUpdate;
 use App\Imports\CsvTemplate;
+use App\Imports\EmployeeCells;
 use App\Imports\ImportMappings;
 use App\Imports\ImportSpreadsheet;
 use App\Imports\IncomingDigest;
@@ -17,7 +18,6 @@ use App\Imports\UndoBatch;
 use App\Models\ImportBatch;
 use App\Models\ImportMapping;
 use App\Models\IncomingUpdate;
-use App\Models\Organization;
 use App\Support\RowActions;
 use App\Tenancy\Tenancy;
 use App\Writes\Conflict;
@@ -32,6 +32,7 @@ use Filament\Forms\Components\ToggleButtons;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Flex;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View as SchemaView;
@@ -110,7 +111,7 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
         'subnets' => 'A network is used once per location, so a row matches the subnet with its network at its Location. A row with no Location matches the only subnet with its network, or the one at every location when several have it. A subnet on a VLAN is at its VLAN\'s locations and stays on its VLAN. New subnets need a Name. A location not on its list yet is added when you complete the import.',
         'ip_addresses' => 'An address is used once per subnet, so a row matches the address in the smallest subnet that holds it, narrowed by Subnet (its network, such as 10.0.5.0/24) and Location when the row gives them. When several subnets could hold a new address, as with one network at two locations, give its Location. Subnets are never proposed: add or import them first. New addresses are Static unless Kind says otherwise.',
         'racks' => 'A name is used once per location, so a row matches the rack with its name at its Location. A row with no Location matches the only rack with its name, or the one at no location when several have it. New racks are 42U, 4-post open frame, numbered from the bottom, unless the file says otherwise. A location not on its list yet is added when you complete the import.',
-        'circuits' => 'New circuits need a Provider and a Kind. A provider or location not on its list yet is added when you complete the import.',
+        'circuits' => 'New circuits need a Type and a Provider. A Point to point or Dark fiber circuit with Owned set to Yes has no Provider. Internet needs its location as From location, MPLS, VPLS / Metro Ethernet and Other a From location, and Point to point and Dark fiber both a From and a To location. MPLS and VPLS / Metro Ethernet take a Private network of their type, or a To location, not both. Private networks are never proposed: add them first. None takes a circuit off its private network. Internet service is Dedicated or Broadband. A provider or location not on its list yet is added when you complete the import.',
         'connections' => 'A row names the equipment at each end by serial number, asset tag or a name no other equipment has, with its port. A cable already recorded between the same ports, either way round, is left as it is. Equipment is never proposed: add or import it first.',
         'virtual_machines' => 'New virtual machines need a Cluster already recorded: add or import clusters first. A vendor not on the list yet, for a virtual appliance, is added when you complete the import.'];
 
@@ -140,7 +141,7 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
     }
 
     /**
-     * The spreadsheet imports the signed in person started, in the client in view, or in any client across all clients.
+     * The spreadsheet imports the signed in person started, in the client in view.
      *
      * @return Builder<ImportBatch>
      */
@@ -204,24 +205,19 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
 
     public function table(Table $table): Table
     {
-        $inOneClient = fn () => ! app(Tenancy::class)->viewingAllOrganizations();
-        // Across all clients, only an update with no client is applied or rejected, once a client is picked for it.
-        $reviewable = fn (IncomingUpdate $update) => in_array($update->state, IncomingUpdate::OPEN, true) && ($inOneClient() || $update->organization_id === null);
+        $reviewable = fn (IncomingUpdate $update) => in_array($update->state, IncomingUpdate::OPEN, true);
         $applied = fn () => ($this->getTableFilterState('state')['value'] ?? null) === IncomingUpdate::APPLIED;
         $failed = fn () => ($this->getTableFilterState('state')['value'] ?? null) === IncomingUpdate::FAILED;
         // Applying an undo needs imports.run as well.
         $applicable = fn (IncomingUpdate $update) => $reviewable($update) && (! in_array($update->kind, ['undo', 'delete'], true) || auth()->user()->can('imports.run'));
 
         return $table
-            ->query(IncomingUpdate::query()->whereIn('state', [...IncomingUpdate::OPEN, IncomingUpdate::APPLIED])->whereIn('record_type', RecordTypes::viewableBy(auth()->user()))->with(['organization', 'resolvedBy', 'resolvedByToken']))
-            ->description(fn () => app(Tenancy::class)->viewingAllOrganizations() ? 'Every client. Pick one in the switcher to import or review. An update with no client, from a connection tied to none, is applied here once you pick its client.' : null)
+            ->query(IncomingUpdate::query()->whereIn('state', [...IncomingUpdate::OPEN, IncomingUpdate::APPLIED])->whereIn('record_type', RecordTypes::viewableBy(auth()->user()))->with(['resolvedBy', 'resolvedByToken']))
             ->defaultSort(fn () => $applied() ? 'resolved_at' : 'created_at', fn () => $applied() ? 'desc' : 'asc')
             ->columns([
-                // On a phone the client shows under the record, so the row actions stay in view.
-                TextColumn::make('organization.name')->label('Client')->placeholder('No client')->visibleFrom('md')->visible(fn () => app(Tenancy::class)->viewingAllOrganizations()),
                 TextColumn::make('source')->label('Source')->formatStateUsing(fn (string $state) => app(Sources::class)->get($state)->name)->visibleFrom('md'),
                 TextColumn::make('record_type')->label('Record')->formatStateUsing(fn (string $state) => RecordTypes::get($state)['label'])->wrap()
-                    ->description(fn (IncomingUpdate $update) => self::recordDescription($update, app(Tenancy::class)->viewingAllOrganizations())),
+                    ->description(fn (IncomingUpdate $update) => self::recordDescription($update)),
                 TextColumn::make('kind')->label('Kind')->badge()->visibleFrom('md')
                     ->formatStateUsing(fn (string $state) => self::KINDS[$state] ?? $state)
                     ->color(fn (string $state) => match ($state) {
@@ -259,7 +255,7 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
             ])
             ->headerActions([
                 Action::make('import')->label('Import a spreadsheet')
-                    ->visible(fn () => auth()->user()->can('imports.run') && $inOneClient())
+                    ->visible(fn () => auth()->user()->can('imports.run'))
                     ->modalDescription('A CSV with a header row. Next you match each column to a field or custom field, guessed from its header, or choose a saved mapping. A row that matches a record proposes the fields that differ; any other row proposes a new record. The file is read in the background, and nothing changes until you review its rows and complete the import.')
                     ->schema([
                         Select::make('record_type')->label('Records')->required()->live()
@@ -304,12 +300,11 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
                     ->visible(fn () => ! $applied() && $this->batchUpdates()->isNotEmpty()
                         && ($this->filteredBatch()?->undoes_import_batch_id === null || auth()->user()->can('imports.run')))
                     ->requiresConfirmation()
-                    ->modalHeading(fn () => self::applicable($this->batchUpdates())->isEmpty() ? self::NOTHING_TO_APPLY
-                        : 'Apply the '.self::waitingUpdates(self::applicable($this->batchUpdates())->count()).' of this batch?')
+                    ->modalHeading(fn () => 'Apply the '.self::waitingUpdates($this->batchUpdates()->count()).' of this batch?')
                     ->modalDescription(fn () => self::applyDescription($this->batchUpdates()))
                     ->modalSubmitActionLabel('Apply')
                     ->modalSubmitAction(fn ($action) => self::submitApply($action, $this->batchUpdates()))
-                    ->action(fn () => $this->applyAll($this->batchUpdates())),
+                    ->action(fn () => $this->applied(app(ApplyIncomingUpdate::class)->applyMany(auth()->user(), $this->batchUpdates()))),
                 Action::make('rejectBatch')->label('Reject batch')->color('danger')->outlined()
                     ->visible(fn () => ! $applied() && $this->batchUpdates()->isNotEmpty())
                     ->requiresConfirmation()
@@ -328,14 +323,12 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
             ->recordActions(RowActions::icons([
                 Action::make('apply')->label('Apply')->icon('heroicon-o-check')->color(fn (?IncomingUpdate $record) => $record?->kind === 'delete' ? 'danger' : 'gray')
                     ->visible($applicable)
-                    // An update waiting for its client asks first, for the client, and one deleting a record or ending one a
-                    // source no longer sends asks to confirm; any other applies at once.
+                    // One deleting a record, or ending one a source no longer sends, asks to confirm; any other applies at once.
                     ->requiresConfirmation(fn (?IncomingUpdate $record) => in_array($record?->kind, ['delete', IncomingUpdate::STATUS], true))
                     ->modalHeading(fn (IncomingUpdate $update) => match (true) {
                         $update->kind === 'delete' => 'Delete the '.RecordTypes::noun($update->record_type).(($name = self::recordName($update)) === null ? '' : " {$name}").'?',
                         $update->kind === IncomingUpdate::STATUS && $update->record_type === 'employees' => 'Mark '.($update->record()?->name ?? 'this employee').' as left?',
                         $update->kind === IncomingUpdate::STATUS => self::endHeading($update),
-                        $update->needsClient() => 'Apply this update',
                         default => null,
                     })->modalSubmitActionLabel('Apply')
                     ->modalDescription(fn (IncomingUpdate $update) => match (true) {
@@ -344,29 +337,17 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
                             .' no longer sends them. They are marked as left, and offboarding starts if your company runs it automatically.',
                         $update->kind === IncomingUpdate::STATUS => app(Sources::class)->get($update->source)->name
                             .' no longer sends it. It is marked as '.$update->endsAs().'.',
-                        $update->needsClient() => 'It came through a connection tied to no client. If the client you pick already has this record, any changes wait under that client for you to review; otherwise the record is added there. Later updates for it go there too.',
                         default => null,
                     })
-                    ->schema(fn (IncomingUpdate $update) => ! $update->needsClient() ? [] : [
-                        Select::make('client')->label('Client')->required()
-                            ->options(fn () => Organization::query()->orderBy('name')->pluck('name', 'public_id')->all())->publicIds(Organization::class),
-                    ])
-                    ->action(function (IncomingUpdate $update, array $data) {
-                        $client = filled($data['client'] ?? null) ? Organization::query()->find($data['client']) : null;
+                    ->action(function (IncomingUpdate $update) {
                         try {
-                            app(ApplyIncomingUpdate::class)->apply(auth()->user(), $update, $client);
+                            app(ApplyIncomingUpdate::class)->apply(auth()->user(), $update);
                         } catch (ValidationException|AuthorizationException|Conflict $e) {
                             Notification::make()->title($e instanceof ValidationException ? collect($e->errors())->flatten()->first() : $e->getMessage())->danger()->send();
 
                             return;
                         }
-                        if ($update->state === IncomingUpdate::PENDING) {
-                            Notification::make()->title("It matches a record in {$client?->name}")->body('Its changes wait under that client to review and apply.')->success()->send();
-                        } elseif ($client !== null && $update->values === []) {
-                            Notification::make()->title("{$client->name} already has this record")->body('Nothing to change. Later updates for it go there.')->success()->send();
-                        } else {
-                            Notification::make()->title('Applied')->success()->send();
-                        }
+                        Notification::make()->title('Applied')->success()->send();
                         $this->dispatch('incoming-update-resolved');
                     }),
                 Action::make('reject')->label('Reject')->icon('heroicon-o-x-mark')->color('danger')
@@ -389,12 +370,11 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
                 BulkAction::make('applySelected')->label('Apply')->icon('heroicon-o-check')->color('gray')
                     ->visible(fn () => ! $applied())
                     ->requiresConfirmation()
-                    ->modalHeading(fn (Collection $records) => self::applicable($records)->isEmpty() ? self::NOTHING_TO_APPLY
-                        : 'Apply '.self::count(self::applicable($records)->count(), 'update').'?')
+                    ->modalHeading(fn (Collection $records) => 'Apply '.self::count($records->count(), 'update').'?')
                     ->modalDescription(fn (Collection $records) => self::applyDescription($records))
                     ->modalSubmitActionLabel('Apply')
                     ->modalSubmitAction(fn ($action, Collection $records) => self::submitApply($action, $records))
-                    ->action(fn (Collection $records) => $this->applyAll($records))
+                    ->action(fn (Collection $records) => $this->applied(app(ApplyIncomingUpdate::class)->applyMany(auth()->user(), $records)))
                     ->deselectRecordsAfterCompletion(),
                 BulkAction::make('rejectSelected')->label('Reject')->icon('heroicon-o-x-mark')->color('danger')->outlined()
                     ->visible(fn () => ! $applied())
@@ -481,8 +461,8 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
     }
 
     /**
-     * The updates of the batch filtered on that still wait, of the record types the person may see, in the client in view
-     * (across all clients, those with no client).
+     * The updates of the batch filtered on that still wait, of the record types the person may see, in the client in
+     * view.
      *
      * @return Collection<int, IncomingUpdate>
      */
@@ -495,47 +475,29 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
 
         return IncomingUpdate::query()->where('import_batch_id', $batch->getKey())->whereIn('state', IncomingUpdate::OPEN)
             ->whereIn('record_type', RecordTypes::viewableBy(auth()->user()))
-            ->when(app(Tenancy::class)->viewingAllOrganizations(), fn (Builder $query) => $query->whereNull('organization_id'))
             ->orderBy('id')->get();
     }
 
-    /** The heading of an apply confirmation with nothing it can apply. */
-    private const NOTHING_TO_APPLY = 'Nothing here can be applied together';
-
     /**
-     * @param  Collection<int, IncomingUpdate>  $updates
-     * @return Collection<int, IncomingUpdate> the updates a bulk apply writes: all but those waiting for a client pick
-     */
-    private static function applicable(Collection $updates): Collection
-    {
-        return $updates->reject(fn (IncomingUpdate $update) => $update->needsClient())->values();
-    }
-
-    /**
-     * The submit button of an apply confirmation: none when nothing can be applied, danger colored when it deletes a record.
+     * The submit button of an apply confirmation, danger colored when it deletes a record.
      *
      * @param  Collection<int, IncomingUpdate>  $updates
      */
     private static function submitApply(mixed $submit, Collection $updates): mixed
     {
-        return match (true) {
-            self::applicable($updates)->isEmpty() => false,
-            self::applicable($updates)->contains('kind', 'delete') => $submit->color('danger'),
-            default => null,
-        };
+        return $updates->contains('kind', 'delete') ? $submit->color('danger') : null;
     }
 
     /**
-     * What an apply confirmation says it does, how many records it deletes, how many employees it marks as left and
-     * records of each other type it ends, and which updates it leaves for a client pick.
+     * What an apply confirmation says it does, how many records it deletes, and how many employees it marks as left and
+     * records of each other type it ends.
      *
      * @param  Collection<int, IncomingUpdate>  $updates
      */
     private static function applyDescription(Collection $updates): string
     {
-        $left = $updates->count() - self::applicable($updates)->count();
-        $deletes = self::applicable($updates)->where('kind', 'delete')->count();
-        $ending = self::applicable($updates)->where('kind', IncomingUpdate::STATUS);
+        $deletes = $updates->where('kind', 'delete')->count();
+        $ending = $updates->where('kind', IncomingUpdate::STATUS);
         $leavers = $ending->where('record_type', 'employees')->count();
         $ended = $ending->where('record_type', '!=', 'employees')->map(fn (IncomingUpdate $update) => [RecordTypes::noun($update->record_type), $update->endsAs()])
             ->countBy(fn (array $ends) => implode('|', $ends))
@@ -545,11 +507,10 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
                 return self::count($count, $noun).' '.($count === 1 ? 'is' : 'are')." marked as {$as}. ";
             })->implode('');
 
-        return trim((self::applicable($updates)->isEmpty() ? '' : 'Each is written to its record as if you applied it on its own. One that cannot be applied stays listed as failed with its reason, and the rest still apply. ')
+        return trim('Each is written to its record as if you applied it on its own. One that cannot be applied stays listed as failed with its reason, and the rest still apply. '
             .($deletes === 0 ? '' : self::count($deletes, 'record').' '.($deletes === 1 ? 'is' : 'are').' deleted. ')
             .($leavers === 0 ? '' : self::count($leavers, 'employee').' '.($leavers === 1 ? 'is' : 'are').' marked as left, and offboarding starts if your company runs it automatically. ')
-            .$ended
-            .($left === 0 ? '' : self::leftForClient($left)));
+            .$ended);
     }
 
     /**
@@ -569,26 +530,6 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
             : 'Nothing is written to their records, and they leave this list. The same values from this source are not proposed again.';
     }
 
-    /** Which updates a bulk apply leaves out because each needs its client picked, and how to apply them. */
-    private static function leftForClient(int $count): string
-    {
-        return $count === 1 ? '1 update waits for its client to be picked: apply it from its row.'
-            : "{$count} updates wait for their client to be picked: apply each from its row.";
-    }
-
-    /**
-     * Applies the updates a bulk apply writes and tells how it went, naming the ones left for a client pick.
-     *
-     * @param  Collection<int, IncomingUpdate>  $updates
-     */
-    private function applyAll(Collection $updates): void
-    {
-        if (self::applicable($updates)->isEmpty()) {
-            return;
-        }
-        $this->applied(app(ApplyIncomingUpdate::class)->applyMany(auth()->user(), self::applicable($updates)), $updates->count() - self::applicable($updates)->count());
-    }
-
     /** "1 update", "3 updates". */
     private static function count(int $count, string $noun): string
     {
@@ -605,14 +546,12 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
      * Tells how a bulk apply went and moves focus to the list.
      *
      * @param  array{applied: int, failed: int, skipped: int}  $result
-     * @param  int  $leftForClient  how many were left out because each needs its client picked
      */
-    private function applied(array $result, int $leftForClient = 0): void
+    private function applied(array $result): void
     {
         $body = array_filter([
             $result['failed'] === 0 ? null : self::count($result['failed'], 'update').' could not be applied and '.($result['failed'] === 1 ? 'stays' : 'stay').' listed as failed with the reason.',
             $result['skipped'] === 0 ? null : self::skipped($result['skipped']),
-            $leftForClient === 0 ? null : self::leftForClient($leftForClient),
         ]);
         Notification::make()->title("Applied {$result['applied']}")->body($body === [] ? null : implode(' ', $body))
             ->{$result['failed'] === 0 ? 'success' : 'warning'}()->send();
@@ -655,7 +594,9 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
 
     /**
      * The second step of an import: each column of the uploaded file with a sample value, the field it goes to, guessed
-     * from its header, and its status, under tabs by status. Nothing is proposed until it is confirmed.
+     * from its header, and its status, under tabs by status. Above them, a row for each field new records need that no
+     * column goes to asks for its default value, and any other field with no column can be given one. It is confirmed only
+     * once every needed field has a column or a default value, and nothing is proposed until then.
      */
     public function mapAction(): Action
     {
@@ -664,11 +605,11 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
         return $map
             ->visible(fn () => $this->upload !== null && auth()->user()->can('imports.run'))
             ->modalHeading(fn () => 'Match the columns to '.RecordTypes::noun($this->recordType).' fields')
-            ->modalDescription('Each column is matched to a field by its header. Correct any that are wrong, and leave out the columns you do not want. Nothing is proposed until you import.')
+            ->modalDescription('Each column is matched to a field by its header. Correct any that are wrong, leave out the columns you do not want, and give a default value to a required field the file has no column for. Nothing is proposed until you import.')
             ->modalSubmitActionLabel('Import')
-            ->modalSubmitAction(fn ($action) => $action->disabled(fn () => $this->problem((array) ($map->getRawData()['columns'] ?? [])) !== null))
+            ->modalSubmitAction(fn ($action) => $action->disabled(fn () => $this->stops((array) $map->getRawData())))
             ->modalWidth(Width::FiveExtraLarge)
-            ->fillForm(fn () => ['columns' => ImportSpreadsheet::guess($this->recordType, $this->headers()), 'labels' => ImportSpreadsheet::labels($this->recordType, $this->headers()), 'show' => 'all'])
+            ->fillForm(fn () => ['columns' => ImportSpreadsheet::guess($this->recordType, $this->headers()), 'labels' => ImportSpreadsheet::labels($this->recordType, $this->headers()), 'show' => 'all', 'defaults' => [], 'extra' => []])
             ->schema(fn () => [
                 SchemaView::make('livewire.imports.mapping.steps')->viewData(fn () => [
                     'file' => $this->upload?->getClientOriginalName(), 'rows' => $this->upload === null ? 0 : SpreadsheetRows::count($this->upload->getRealPath()),
@@ -679,10 +620,24 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
                     ->visible(fn () => $this->mappingOptions() !== [])
                     ->disableOptionWhen(fn (string $value) => $value === PresetMappings::COMING_SOON_KEY)
                     ->placeholder('Guessed from the headers')->live()
-                    ->afterStateUpdated(function (?string $state, Set $set) {
+                    ->afterStateUpdated(function (?string $state, Get $get, Set $set) {
                         $set('columns', $this->suggested($state));
                         $set('show', 'all');
+                        $defaults = $this->savedDefaults($state);
+                        $set('defaults', Arr::undot($defaults));
+                        $set('extra', array_keys($defaults));
+                        $this->dropCovered($get, $set);
                     }),
+                SchemaView::make('livewire.imports.mapping.defaults')->gap(false)
+                    ->visible(fn (Get $get) => $this->missing((array) $get('columns'), (array) $get('defaults')) !== [] || $this->otherFields((array) $get('columns'), (array) $get('defaults')) !== [])
+                    ->schema(fn () => [
+                        ...collect(RecordTypes::fields($this->recordType))->map(fn (string $label, string $field) => $this->defaultRow($field, $label))->values()->all(),
+                        Group::make([
+                            Select::make('extra')->label('Give another field a default value')->multiple()->live()
+                                ->placeholder('Pick fields')->options(fn (Get $get) => $this->otherFields((array) $get('columns'), (array) $get('defaults'))),
+                        ])->visible(fn (Get $get) => $this->otherFields((array) $get('columns'), (array) $get('defaults')) !== [])
+                            ->extraAttributes(['class' => 'border-t border-gray-200 px-3 py-3 md:px-4 dark:border-gray-700/60']),
+                    ]),
                 SchemaView::make('livewire.imports.mapping.columns')->gap(false)->schema(fn () => [
                     Flex::make([
                         ToggleButtons::make('show')->label('Show')->hiddenLabel()->inline()->live()
@@ -693,15 +648,28 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
                                 $this->inView = array_values(array_filter(array_keys($statuses), fn (int $i) => self::inTab((string) $state, $statuses, $i)));
                             }),
                         Actions::make([
+                            Action::make('leaveOutRest')->label('Leave out the rest')->color('gray')->size('sm')
+                                ->action(function (Get $get, Set $set) {
+                                    $columns = (array) $get('columns');
+                                    $left = count(array_keys($this->statuses($columns, $get('mapping')), 'unmapped', true));
+                                    if ($left === 0) {
+                                        return;
+                                    }
+                                    $set('columns', array_map(fn (int $i) => blank($columns[$i] ?? null) ? self::SKIP : $columns[$i], array_keys($this->headers())));
+                                    $set('show', 'all');
+                                    Notification::make()->title('Left out '.self::count($left, 'column'))->success()->send();
+                                }),
                             Action::make('clearAll')->label('Clear all')->color('gray')->size('sm')
-                                ->action(function (Set $set) {
+                                ->action(function (Get $get, Set $set) {
                                     $set('columns', array_fill(0, count($this->headers()), null));
                                     $set('show', 'all');
+                                    $this->dropCovered($get, $set);
                                 }),
                             Action::make('autoMap')->label('Auto map')->color('gray')->size('sm')->icon('heroicon-m-sparkles')
                                 ->action(function (Get $get, Set $set) {
                                     $set('columns', $this->suggested($get('mapping')));
                                     $set('show', 'all');
+                                    $this->dropCovered($get, $set);
                                 }),
                         ])->key('column_tools')->grow(false),
                     ])->from('sm')->extraAttributes(['class' => 'px-3 py-3 md:px-4']),
@@ -719,6 +687,7 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
                                     if (! array_key_exists((string) $get('show'), self::tabs($this->statuses((array) $get('columns'), $get('mapping'))))) {
                                         $set('show', 'all');
                                     }
+                                    $this->dropCovered($get, $set);
                                 })
                                 ->options([self::SKIP => 'Leave out', ...$this->fieldOptions()])
                                 ->placeholder('Pick a field'),
@@ -731,7 +700,7 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
                     SchemaView::make('livewire.imports.mapping.empty')
                         ->visible(fn (Get $get) => ! collect(array_keys($this->headers()))->contains(fn (int $i) => $this->shown($get, $i)))
                         ->viewData(fn (Get $get) => ['tab' => (string) $get('show')]),
-                    SchemaView::make('livewire.imports.mapping.summary')->viewData(fn (Get $get) => $this->summary((array) $get('columns'), $get('mapping'))),
+                    SchemaView::make('livewire.imports.mapping.summary')->viewData(fn (Get $get) => $this->summary((array) $get('columns'), $get('mapping'), $this->defaultsOf((array) $get('columns'), (array) $get('defaults'), (array) $get('extra')))),
                 ]),
                 TextInput::make('save_as')->label('Save this mapping as')->maxLength(100)
                     ->helperText(fn () => 'Optional. Offered by this name on your next '.RecordTypes::noun($this->recordType).' import; a mapping with the same name is replaced.'),
@@ -739,13 +708,14 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
             ->action(function (array $data, ImportSpreadsheet $import, ImportMappings $mappings, Action $action) {
                 $headers = $this->headers();
                 $columns = self::fieldsOf((array) ($data['columns'] ?? []), count($headers));
+                $defaults = $this->defaultsOf((array) ($data['columns'] ?? []), (array) ($data['defaults'] ?? []), (array) ($data['extra'] ?? []));
                 try {
-                    ImportSpreadsheet::check($this->recordType, $columns, $this->matchOn);
+                    ImportSpreadsheet::check($this->recordType, $columns, $this->matchOn, $defaults, $this->equipmentTypes($columns, $defaults), auth()->user());
                     if (filled($data['save_as'] ?? null)) {
-                        $mappings->save(auth()->user(), $this->recordType, $data['save_as'], $headers, $columns);
+                        $mappings->save(auth()->user(), $this->recordType, $data['save_as'], $headers, $columns, $defaults);
                         $this->dispatch('import-mapping-saved');
                     }
-                    $import(auth()->user(), $this->recordType, $this->upload->getRealPath(), $columns, $this->matchOn, (array) ($data['labels'] ?? []));
+                    $import(auth()->user(), $this->recordType, $this->upload->getRealPath(), $columns, $this->matchOn, (array) ($data['labels'] ?? []), $defaults);
                 } catch (ValidationException $e) {
                     Notification::make()->title(collect($e->errors())->flatten()->first())->danger()->send();
                     // The modal stays open to correct the mapping.
@@ -756,6 +726,229 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
                 $this->dispatch('incoming-updates-received');
                 Notification::make()->title('Import started')->body('Its progress shows above the list. You can leave this page while it runs; how it ended shows here when you come back.')->success()->send();
             });
+    }
+
+    /** The row of one field no column goes to, shown while new records need it or the person picked it, asking for its default value. */
+    private function defaultRow(string $field, string $label): SchemaView
+    {
+        $settable = array_key_exists($field, $this->settableFields());
+        $refused = $this->once('refused', fn () => EmployeeCells::of($this->recordType, auth()->user())->refused(RecordTypes::fields($this->recordType)))[$field] ?? null;
+        $index = Str::slug(str_replace(['.', '_'], '-', $field));
+        $name = "Default for {$label}";
+        $error = fn (Get $get) => $this->defaultErrors((array) $get('columns'), (array) $get('defaults'), (array) $get('extra'))[$field] ?? null;
+        $described = fn (Get $get) => $error($get) === null ? ['aria-describedby' => "mapping-default-{$index}-status"]
+            : ['aria-describedby' => "mapping-default-{$index}-status mapping-default-{$index}-error", 'aria-invalid' => 'true'];
+        $options = fn () => $this->once("options {$field}", fn () => ['list' => RecordTypes::options(auth()->user(), $this->recordType, $field)])['list'];
+
+        return SchemaView::make('livewire.imports.mapping.default')->key("default-{$index}")
+            ->visible(fn (Get $get) => in_array($field, $this->defaultFields((array) $get('columns'), (array) $get('defaults'), (array) $get('extra')), true))
+            ->viewData(fn (Get $get) => ['index' => $index, 'label' => $label, 'error' => $error($get), 'refused' => $refused,
+                'need' => match (true) {
+                    in_array($field, $this->once('required', fn () => RecordTypes::required($this->recordType)), true) => 'required',
+                    in_array($field, $this->neededFields((array) $get('columns'), (array) $get('defaults')), true) => ($of = $this->typesNeeding($field, (array) $get('columns'), (array) $get('defaults'))) === [] ? 'required for new' : 'required for '.Arr::join($of, ', ', ' and '),
+                    default => null,
+                },
+                'status' => match (true) {
+                    $refused !== null => 'refused',
+                    ! $settable => 'column',
+                    $error($get) !== null => 'invalid',
+                    filled($get("defaults.{$field}")) => 'set',
+                    in_array($field, $this->neededFields((array) $get('columns'), (array) $get('defaults')), true) => 'value',
+                    default => 'blank',
+                }])
+            ->schema(fn () => match (true) {
+                ! $settable => [],
+                $options() !== null => [Select::make("defaults.{$field}")->label($name)->hiddenLabel()->live()->options($options)
+                    // The default type decides which fields of some types are asked for.
+                    ->afterStateUpdated(fn (Get $get, Set $set) => $this->dropCovered($get, $set))
+                    ->placeholder('Pick a default value')->extraInputAttributes($described)],
+                default => [TextInput::make("defaults.{$field}")->label($name)->hiddenLabel()->live(onBlur: true)->placeholder('Type a default value')
+                    ->type(RecordTypes::isDate($this->recordType, $field) ? 'date' : 'text')->extraInputAttributes($described)],
+            });
+    }
+
+    /** @var array<string, array<array-key, mixed>> what the matching step works out about the record type and its columns, within a request */
+    private array $worked = [];
+
+    /**
+     * Works something out once a request for the record type being imported.
+     *
+     * @template T of array
+     *
+     * @param  callable(): T  $work
+     * @return T
+     */
+    private function once(string $what, callable $work): array
+    {
+        return $this->worked["{$this->recordType} {$what}"] ??= $work();
+    }
+
+    /**
+     * The fields every row, each new record or one of the equipment types in the import needs, in the order of the fields.
+     *
+     * @param  array<int, mixed>  $columns  the field each column goes to, or SKIP
+     * @param  array<string, mixed>  $defaults
+     * @return list<string>
+     */
+    private function neededFields(array $columns, array $defaults): array
+    {
+        $types = $this->equipmentTypes($columns, $defaults);
+
+        return $this->once('needed '.serialize($types), fn () => array_values(array_intersect(array_keys(RecordTypes::fields($this->recordType)), [...RecordTypes::required($this->recordType), ...$this->requiredForNewFields($types)])));
+    }
+
+    /**
+     * The names of the equipment types the import's rows are of: those in the column going to Type, else the default type.
+     *
+     * @param  array<int, mixed>  $columns  the field each column goes to, or SKIP
+     * @param  array<string, mixed>  $defaults
+     * @return list<string>
+     */
+    private function equipmentTypes(array $columns, array $defaults): array
+    {
+        if ($this->upload === null) {
+            return [];
+        }
+        $type = is_string($defaults['type'] ?? null) ? $defaults['type'] : '';
+        $fields = self::fieldsOf($columns, count($this->headers()));
+
+        return $this->once('types '.json_encode([$this->upload->getFilename(), array_search('type', $fields, true), $type]),
+            fn () => ImportSpreadsheet::equipmentTypes($this->recordType, $this->upload->getRealPath(), $fields, ['type' => $type]));
+    }
+
+    /**
+     * The equipment types in the import that have a field only some types have; none for a field every type has.
+     *
+     * @param  array<int, mixed>  $columns  the field each column goes to, or SKIP
+     * @param  array<string, mixed>  $defaults
+     * @return list<string>
+     */
+    private function typesNeeding(string $field, array $columns, array $defaults): array
+    {
+        $types = $this->equipmentTypes($columns, $defaults);
+
+        return $this->once('types with '.serialize($types), fn () => RecordTypes::typesWith($this->recordType, $types))[$field] ?? [];
+    }
+
+    /**
+     * Why the default value typed for a field does not fit it, by field.
+     *
+     * @param  array<int, mixed>  $columns  the field each column goes to, or SKIP
+     * @param  array<string, mixed>  $defaults
+     * @param  array<int, mixed>  $extra  the other fields picked
+     * @return array<string, string>
+     */
+    private function defaultErrors(array $columns, array $defaults, array $extra): array
+    {
+        $typed = $this->defaultsOf($columns, $defaults, $extra);
+
+        return $this->once('errors '.serialize($typed), function () use ($typed) {
+            try {
+                ImportSpreadsheet::defaults(auth()->user(), $this->recordType, [], $typed);
+
+                return [];
+            } catch (ValidationException $e) {
+                return array_map(fn (array $messages) => $messages[0], $e->errors());
+            }
+        });
+    }
+
+    /** @return array<string, string> the fields of the type being imported that take a default value, by label */
+    private function settableFields(): array
+    {
+        return $this->once('settable', fn () => RecordTypes::settable(auth()->user(), $this->recordType));
+    }
+
+    /**
+     * The needed fields no column goes to.
+     *
+     * @param  array<int, mixed>  $columns  the field each column goes to, or SKIP
+     * @param  array<string, mixed>  $defaults
+     * @return list<string>
+     */
+    private function missing(array $columns, array $defaults): array
+    {
+        return array_values(array_diff($this->neededFields($columns, $defaults), $this->coveredBy($columns)));
+    }
+
+    /**
+     * The other fields that take a default value and no column goes to, by label, less those no equipment type in the
+     * import has.
+     *
+     * @param  array<int, mixed>  $columns  the field each column goes to, or SKIP
+     * @param  array<string, mixed>  $defaults
+     * @return array<string, string>
+     */
+    private function otherFields(array $columns, array $defaults): array
+    {
+        $types = $this->equipmentTypes($columns, $defaults);
+        $aside = [...$this->neededFields($columns, $defaults), ...$this->coveredBy($columns),
+            ...$this->once('of other types '.serialize($types), fn () => RecordTypes::ofOtherTypes($this->recordType, $types))];
+
+        return array_diff_key($this->settableFields(), array_flip($aside));
+    }
+
+    /**
+     * The fields with a row for a default value: the needed ones no column goes to, and the others picked.
+     *
+     * @param  array<int, mixed>  $columns  the field each column goes to, or SKIP
+     * @param  array<string, mixed>  $defaults
+     * @param  array<int, mixed>  $extra  the other fields picked
+     * @return list<string>
+     */
+    private function defaultFields(array $columns, array $defaults, array $extra): array
+    {
+        return [...$this->missing($columns, $defaults), ...array_values(array_intersect(array_keys($this->otherFields($columns, $defaults)), $extra))];
+    }
+
+    /**
+     * The default values typed for the fields that have a row, by field, blank ones left out.
+     *
+     * @param  array<int, mixed>  $columns  the field each column goes to, or SKIP
+     * @param  array<string, mixed>  $defaults
+     * @param  array<int, mixed>  $extra  the other fields picked
+     * @return array<string, string>
+     */
+    private function defaultsOf(array $columns, array $defaults, array $extra): array
+    {
+        $typed = array_intersect_key(Arr::dot($defaults), array_flip($this->defaultFields($columns, $defaults, $extra)));
+
+        return array_map(strval(...), array_filter($typed, fn (mixed $value) => is_scalar($value) && filled($value)));
+    }
+
+    /**
+     * @param  array<int, mixed>  $columns  the field each column goes to, or SKIP
+     * @return list<string> the fields the columns give rows a value for
+     */
+    private function coveredBy(array $columns): array
+    {
+        return $this->once('covered '.serialize($columns), fn () => ImportSpreadsheet::covered($this->recordType, self::fieldsOf($columns, count($this->headers()))));
+    }
+
+    /** Clears the default value of each field a column now goes to, and unpicks each other field that can no longer be picked. */
+    private function dropCovered(Get $get, Set $set): void
+    {
+        $covered = $this->coveredBy((array) $get('columns'));
+        foreach (array_intersect(array_keys(Arr::dot((array) $get('defaults'))), $covered) as $field) {
+            $set("defaults.{$field}", null);
+        }
+        $set('extra', array_values(array_intersect((array) $get('extra'), array_keys($this->otherFields((array) $get('columns'), (array) $get('defaults'))))));
+    }
+
+    /**
+     * The default values the saved mapping picked was saved with, those its field no longer takes or offers left out.
+     *
+     * @return array<string, string>
+     */
+    private function savedDefaults(?string $mapping): array
+    {
+        $saved = $mapping === null ? null : ImportMapping::query()->where('record_type', $this->recordType)->where('public_id', $mapping)->first();
+
+        return array_filter($saved->defaults ?? [], function (string $value, string $field) {
+            $options = array_key_exists($field, $this->settableFields()) ? RecordTypes::options(auth()->user(), $this->recordType, $field) : [];
+
+            return $options === null || array_key_exists($value, $options);
+        }, ARRAY_FILTER_USE_BOTH);
     }
 
     /** The name of a column's label input: the field it goes to and the column's header ("MAC address label for Wi-Fi MAC"). */
@@ -793,31 +986,30 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
         return $saved?->columnsFor($this->headers()) ?? ImportSpreadsheet::guess($this->recordType, $this->headers());
     }
 
-    /** @return list<string> the fields of the record type being imported that each row must have, custom fields aside as a row checks them only when it gives a value */
-    private function requiredFields(): array
+    /**
+     * The fields of the record type being imported that only a row adding a record must have.
+     *
+     * @param  list<string>  $types  the equipment types the rows are of
+     * @return list<string>
+     */
+    private function requiredForNewFields(array $types = []): array
     {
-        $rules = RecordTypes::rules($this->recordType);
-
-        return array_values(array_filter(array_keys(RecordTypes::fields($this->recordType)), fn (string $field) => ! str_starts_with($field, 'custom.') && in_array('required', $rules[$field] ?? [], true)));
-    }
-
-    /** @return list<string> the fields of the record type being imported that only a row adding a record must have */
-    private function requiredForNewFields(): array
-    {
-        return array_values(array_diff(RecordTypes::requiredForNew($this->recordType), $this->requiredFields()));
+        return array_values(array_diff(RecordTypes::requiredForNew($this->recordType, $types), RecordTypes::required($this->recordType)));
     }
 
     /** @return array<string, string> the fields a column can go to, by label, those every row or each new record needs marked */
     private function fieldOptions(): array
     {
-        $required = $this->requiredFields();
-        $forNew = $this->requiredForNewFields();
+        return $this->once('options', function () {
+            $required = RecordTypes::required($this->recordType);
+            $forNew = $this->requiredForNewFields();
 
-        return collect(RecordTypes::fields($this->recordType))->map(fn (string $label, string $field) => match (true) {
-            in_array($field, $required, true) => "{$label} (required)",
-            in_array($field, $forNew, true) => "{$label} (required for new)",
-            default => $label,
-        })->all();
+            return collect(RecordTypes::fields($this->recordType))->map(fn (string $label, string $field) => match (true) {
+                in_array($field, $required, true) => "{$label} (required)",
+                in_array($field, $forNew, true) => "{$label} (required for new)",
+                default => $label,
+            })->all();
+        });
     }
 
     /** @var array<string, list<string>> the columns' statuses by the mapping they were worked out for, within a request */
@@ -848,14 +1040,27 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
     }
 
     /**
+     * Whether the import would refuse the matching step's fields as they are.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function stops(array $data): bool
+    {
+        $columns = (array) ($data['columns'] ?? []);
+
+        return $this->problem($columns, $this->defaultsOf($columns, (array) ($data['defaults'] ?? []), (array) ($data['extra'] ?? []))) !== null;
+    }
+
+    /**
      * Why the import would refuse the mapping, else null.
      *
      * @param  array<int, mixed>  $columns  the field each column goes to, or SKIP
+     * @param  array<string, string>  $defaults  the default value of each field no column goes to
      */
-    private function problem(array $columns): ?string
+    private function problem(array $columns, array $defaults): ?string
     {
         try {
-            ImportSpreadsheet::check($this->recordType, self::fieldsOf($columns, count($this->headers())), $this->matchOn);
+            ImportSpreadsheet::check($this->recordType, self::fieldsOf($columns, count($this->headers())), $this->matchOn, $defaults, $this->equipmentTypes($columns, $defaults), auth()->user());
 
             return null;
         } catch (ValidationException $e) {
@@ -876,13 +1081,13 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
 
     /**
      * What the mapping step says under the columns: what stops the import, else how many columns are mapped and the
-     * fields rows are matched on, the fields each row needs that no column goes to, and the column each field a new
-     * record needs comes from.
+     * fields rows are matched on, and the column or the default value each field a row or a new record needs comes from.
      *
      * @param  array<int, ?string>  $columns  the field each column goes to, or SKIP
-     * @return array{problem: ?string, mapped: string, matched: string, leftOut: bool, required: list<array{label: string, columns: ?string}>, requiredForNew: list<array{label: string, columns: ?string}>, needs: ?string}
+     * @param  array<string, string>  $defaults  the default value of each field no column goes to
+     * @return array{problem: ?string, mapped: string, matched: string, leftOut: bool, required: list<array{label: string, from: ?string}>, requiredForNew: list<array{label: string, from: ?string}>}
      */
-    private function summary(array $columns, ?string $mapping): array
+    private function summary(array $columns, ?string $mapping, array $defaults): array
     {
         $headers = $this->headers();
         $fields = self::fieldsOf($columns, count($headers));
@@ -890,23 +1095,23 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
         $labels = RecordTypes::fields($this->recordType);
         $type = RecordTypes::get($this->recordType);
 
-        $problem = $this->problem($columns);
+        $problem = $this->problem($columns, $defaults);
 
         $covered = ImportSpreadsheet::covered($this->recordType, $fields);
         $keys = array_values(array_intersect($this->matchOn === null ? $type['keys'] : [$this->matchOn], $covered));
         $matched = $this->matchOn === null && isset($type['keys_label']) ? $type['keys_label'] : implode(', then ', array_map(fn (string $key) => $labels[$key], $keys));
-        $required = $this->requiredFields();
-        $missing = array_values(array_map(fn (string $field) => $labels[$field], array_filter($required, fn (string $field) => ! in_array($field, $covered, true))));
-        $one = count($missing) === 1;
+        $checkboxes = RecordTypes::checkboxes($this->recordType);
+        $employees = EmployeeCells::of($this->recordType, auth()->user());
+        $needed = fn (string $field) => ['label' => $labels[$field], 'from' => $this->sourceColumns($field, $fields)
+            ?? (isset($defaults[$field]) ? 'default '.($employees->name($field, $defaults[$field]) ?? RecordTypes::shown($this->recordType, $field, $defaults[$field], $checkboxes)) : null)];
 
         return [
             'problem' => $problem,
             'mapped' => count(array_filter($fields)).' of '.count($headers).' columns mapped.',
             'matched' => "Rows are matched on {$matched}.",
             'leftOut' => array_intersect($statuses, ['unmapped', 'skipped']) !== [],
-            'required' => array_map(fn (string $field) => ['label' => $labels[$field], 'columns' => $this->sourceColumns($field, $fields)], $required),
-            'requiredForNew' => array_map(fn (string $field) => ['label' => $labels[$field], 'columns' => $this->sourceColumns($field, $fields)], $this->requiredForNewFields()),
-            'needs' => $missing === [] ? null : 'Each row needs '.Arr::join($missing, ', ', ' and ').': map a column to '.($one ? 'it' : 'each').', or rows without '.($one ? 'one' : 'them').' wait under Needs fixing.',
+            'required' => array_map($needed, RecordTypes::required($this->recordType)),
+            'requiredForNew' => array_map($needed, $this->requiredForNewFields($this->equipmentTypes($columns, $defaults))),
         ];
     }
 
@@ -1084,10 +1289,10 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
     }
 
     /**
-     * The record a change is for, as its name and, on a phone, where the Source, Kind, State and Client columns are
-     * hidden, both, who applied it or that it failed and, across all clients, its client.
+     * The record a change is for, as its name and, on a phone, where the Source, Kind and State columns are
+     * hidden, its kind, its source and who applied it or that it failed.
      */
-    private static function recordDescription(IncomingUpdate $update, bool $allClients): HtmlString
+    private static function recordDescription(IncomingUpdate $update): HtmlString
     {
         $name = self::recordName($update);
         $kind = (self::KINDS[$update->kind] ?? $update->kind).', from '.app(Sources::class)->get($update->source)->name;
@@ -1099,9 +1304,7 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
             default => '',
         };
 
-        $client = $allClients ? '<span class="block md:hidden">'.e($update->organization->name ?? 'No client').'</span>' : '';
-
-        return new HtmlString(($name === null ? '' : '<span class="block">'.e($name).'</span>').$client.'<span class="block md:hidden">'.e($kind).'</span>'.$applied);
+        return new HtmlString(($name === null ? '' : '<span class="block">'.e($name).'</span>').'<span class="block md:hidden">'.e($kind).'</span>'.$applied);
     }
 
     /** Who applied an update: the person, the company API token, or its source when it applied automatically. */
@@ -1125,8 +1328,7 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
     {
         $imports = self::ownImports()->whereNotIn('public_id', session(self::DISMISSED, []))
             ->where(fn (Builder $query) => $query->whereIn('state', ['queued', 'running', 'completing'])->orWhere('updated_at', '>=', now()->subDay()))
-            ->with('organization')->latest('id')->get();
-        $allClients = app(Tenancy::class)->viewingAllOrganizations();
+            ->latest('id')->get();
         $running = $imports->filter(fn (ImportBatch $import) => in_array($import->state, ['queued', 'running'], true));
         // An import that ended since the last render has proposed its updates, so the sidebar count redraws.
         if (array_diff($this->runningImports, $running->pluck('public_id')->all()) !== []) {
@@ -1135,21 +1337,19 @@ class IncomingUpdates extends Component implements HasActions, HasSchemas, HasTa
         $this->runningImports = $running->pluck('public_id')->values()->all();
 
         // The client's spreadsheet imports whose rows still wait for review, for anyone who may import their records.
-        $reviews = $allClients || ! auth()->user()->can('imports.run') ? collect() : ImportBatch::query()->where('source', 'spreadsheet')->where('state', 'done')
+        $reviews = ! auth()->user()->can('imports.run') ? collect() : ImportBatch::query()->where('source', 'spreadsheet')->where('state', 'done')
             ->whereIn('record_type', RecordTypes::viewableBy(auth()->user()))->whereHas('rows')->withCount('rows')->with('startedBy')->latest('id')->get();
 
         return view('livewire.imports.incoming-updates', [
             'running' => $running,
             'reviews' => $reviews,
             'ended' => $imports->filter(fn (ImportBatch $import) => ($import->state === 'failed' || ($import->state === 'done' && $import->failure === null)) && $import->results === null),
-            'allClients' => $allClients,
             // An undo filtered on lists the records it kept.
             'keptBy' => ($batch = $this->filteredBatch()) !== null && ($batch->kept ?? []) !== [] ? $batch : null,
             // A completion that failed as a whole leaves its import under review, with why.
             'completions' => $imports->filter(fn (ImportBatch $import) => $import->state === 'completing' || ($import->state === 'done' && $import->failure !== null)
                 || ($import->results !== null && in_array($import->state, ['done', 'completed'], true))),
             'records' => fn (ImportBatch $import) => RecordTypes::noun($import->record_type, plural: true),
-            'client' => fn (ImportBatch $import) => $allClients && $import->organization ? ' for '.$import->organization->name : '',
         ]);
     }
 }

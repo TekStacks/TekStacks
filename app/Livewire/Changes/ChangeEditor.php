@@ -43,13 +43,6 @@ class ChangeEditor extends Component implements HasSchemas
     {
         $this->change = $change?->exists ? $change->load(['targets.subject', 'files.file']) : null;
 
-        if ($this->change === null && app(Tenancy::class)->viewingAllOrganizations()) {
-            Notification::make()->title('Pick a client in the switcher first')->warning()->send();
-            $this->redirectRoute('changes.index');
-
-            return;
-        }
-
         $c = $this->change;
         $this->form->fill($c ? [
             ...$c->only(['title', 'reason', 'ticket_url', 'description', 'rollback', 'status', 'requested_by_text']),

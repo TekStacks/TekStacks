@@ -56,7 +56,7 @@
 
     @if ($canManage && ($share || $opens->isNotEmpty()))
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Sharing</h2>
+            <x-heading :level="2" title="Sharing" flush />
             @if ($share)
                 <div class="mt-3" x-data="{ copied: false }">
                     <div class="flex flex-wrap items-center gap-2">
@@ -76,7 +76,7 @@
             @endif
 
             @if ($opens->isNotEmpty() && auth()->user()->can('audit.view'))
-                <h3 class="mt-6 text-xs font-semibold uppercase text-gray-400 dark:text-gray-500">Opened</h3>
+                <x-heading :level="3" title="Opened" flush class="mt-6" />
                 <ul class="mt-2 divide-y divide-gray-100 text-sm dark:divide-gray-700/60">
                     @foreach ($opens as $open)
                         <li class="flex flex-wrap justify-between gap-2 py-1.5">
@@ -90,7 +90,7 @@
     @endif
 
     <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-        <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Versions</h2>
+        <x-heading :level="2" title="Versions" flush />
         <ul class="mt-3 divide-y divide-gray-100 text-sm dark:divide-gray-700/60">
             @foreach ($versions as $version)
                 <li class="flex flex-wrap items-center justify-between gap-2 py-2">

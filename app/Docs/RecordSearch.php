@@ -17,9 +17,9 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * The editor's "link to a record" search: pages, equipment, people, locations, virtual machines, and files and changes
- * where the role and plan allow, in the current client. Each result carries the name to write between [[ ]], offered
- * only when References resolves that name back to the same record, so an inserted link always goes where it was
- * pointed. Records travel by public id; no integer key reaches the browser.
+ * where the role and plan allow, in the current client, with the company's own pages last. Each result carries the name
+ * to write between [[ ]], offered only when References resolves that name back to the same record, so an inserted link
+ * always goes where it was pointed. Records travel by public id; no integer key reaches the browser.
  */
 final class RecordSearch
 {
@@ -43,10 +43,12 @@ final class RecordSearch
         })->limit(self::PER_KIND * 2);
         $tenant = app(Tenancy::class)->tenant();
 
+        $readsPages = $user->can('docs.view') && $tenant->hasFeature(Feature::Documentation);
+        $pages = fn (Builder $query) => $matching($query, ['title'])->orderBy('title')->get(['id', 'public_id', 'organization_id', 'title'])
+            ->map(fn (DocPage $p) => [$p, [$p->title], $p->readFrom()?->name]);
+
         $kinds = [
-            'Page' => $user->can('docs.view') && $tenant->hasFeature(Feature::Documentation) ? fn () => $matching(DocPage::active(), ['title'])
-                ->orderBy('title')->get(['id', 'public_id', 'title'])
-                ->map(fn (DocPage $p) => [$p, [$p->title], null]) : null,
+            'Page' => $readsPages ? fn () => $pages(DocPage::active()->ownedHere()) : null,
             'Equipment' => $user->can('assets.view') ? fn () => $matching(Asset::query()->whereNotNull('asset_tag')->with(['type', 'manufacturer']), ['asset_tag', 'name', 'serial_number', 'model'])
                 ->orderBy('asset_tag')->get()
                 ->map(fn (Asset $a) => [$a, [$a->asset_tag], implode(' · ', array_filter([$a->name, trim(($a->manufacturer?->name ?? '').' '.($a->model ?? '')) ?: $a->type?->name])) ?: null]) : null,
@@ -65,6 +67,7 @@ final class RecordSearch
             'Change' => $user->can('changes.view') && $tenant->hasFeature(Feature::ChangeLog) ? fn () => $matching(Change::query(), ['title'])
                 ->orderByDesc('id')->get()
                 ->map(fn (Change $c) => [$c, [$c->title], $c->statusLabel()]) : null,
+            'Company page' => $readsPages ? fn () => $pages(DocPage::active()->notOwnedHere()) : null,
         ];
 
         $results = [];
@@ -76,7 +79,7 @@ final class RecordSearch
                 if ($name === null) {
                     continue;
                 }
-                $results[] = ['id' => $record->public_id, 'kind' => $kind, 'label' => $record instanceof Employee ? $record->name : $name, 'detail' => $detail, 'insert' => $name];
+                $results[] = ['id' => $record->public_id, 'kind' => $record instanceof DocPage ? 'Page' : $kind, 'label' => $record instanceof Employee ? $record->name : $name, 'detail' => $detail, 'insert' => $name];
                 if (++$found === self::PER_KIND) {
                     break;
                 }

@@ -70,20 +70,23 @@ class FillDocumentImages
 
                 $slug = Str::slug(pathinfo($name, PATHINFO_FILENAME)) ?: 'document';
                 $stored = [];
-                foreach ($pages as $page) {
-                    $urls = [];
-                    foreach ($plan['store'][$page->getKey()] ?? [] as $n => $image) {
-                        $file = new UploadedFile($image['path'], "{$slug}-{$n}.".self::EXTENSIONS[$image['mime']], $image['mime'], null, true);
-                        $attachment = $this->attachments->store($actor, $page, $file, $person);
-                        $written[] = $attachment->path;
-                        $stored[$page->getKey()][$n] = $attachment->public_id;
-                        $urls[$n] = '/docs/files/'.$attachment->public_id;
+                // The link names its own client, so it fills that client's pages whichever one the person is working in.
+                app(Tenancy::class)->inOrganization($request->organization, function () use ($actor, $person, $pages, $plan, $slug, $name, &$written, &$stored) {
+                    foreach ($pages as $page) {
+                        $urls = [];
+                        foreach ($plan['store'][$page->getKey()] ?? [] as $n => $image) {
+                            $file = new UploadedFile($image['path'], "{$slug}-{$n}.".self::EXTENSIONS[$image['mime']], $image['mime'], null, true);
+                            $attachment = $this->attachments->store($actor, $page, $file, $person);
+                            $written[] = $attachment->path;
+                            $stored[$page->getKey()][$n] = $attachment->public_id;
+                            $urls[$n] = '/docs/files/'.$attachment->public_id;
+                        }
+                        $body = ImagePlaceholders::replace($page->body, $urls);
+                        if ($urls !== [] && $body !== $page->body) {
+                            ($this->save)($actor, $page, $page->title, $body, $this->parentOf($page), $person, note: 'Images from '.$name);
+                        }
                     }
-                    $body = ImagePlaceholders::replace($page->body, $urls);
-                    if ($urls !== [] && $body !== $page->body) {
-                        ($this->save)($actor, $page, $page->title, $body, $this->parentOf($page), $person, note: 'Images from '.$name);
-                    }
-                }
+                });
 
                 $resolved = array_map(fn (array $entry) => [
                     'n' => $entry['n'], 'page' => $entry['page'], 'text' => $entry['text'],

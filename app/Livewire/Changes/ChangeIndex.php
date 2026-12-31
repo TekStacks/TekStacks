@@ -54,11 +54,11 @@ class ChangeIndex extends Component implements HasActions, HasSchemas, HasTable
             ])
             ->headerActions([
                 Action::make('create')->label('Record a change')
-                    ->visible(fn () => auth()->user()->can('changes.manage') && ! app(Tenancy::class)->viewingAllOrganizations())
+                    ->visible(fn () => auth()->user()->can('changes.manage'))
                     ->url(fn () => route('changes.create')),
             ])
             ->emptyStateHeading('No changes recorded yet')
-            ->emptyStateDescription('Record each change made to this client\'s systems: what, why, who asked, and how to undo it.');
+            ->emptyStateDescription(fn () => 'Record each change made to '.(app(Tenancy::class)->tenant()->managesClients() ? 'this client\'s' : 'your').' systems: what, why, who asked, and how to undo it.');
     }
 
     public function render(): View

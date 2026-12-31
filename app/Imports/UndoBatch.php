@@ -50,8 +50,7 @@ final class UndoBatch
         'asset_types' => [['assets', 'asset_type_id'], ['asset_field_asset_type', 'asset_type_id', 'asset_fields', 'asset_field_id']],
         'manufacturers' => [['assets', 'manufacturer_id']],
         'asset_statuses' => [['assets', 'status_id'], ['asset_custody', 'status_id', 'assets', 'asset_id']],
-        'employees' => [['asset_custody', 'employee_id', 'assets', 'asset_id'], ['license_seats', 'employee_id'], ['changes', 'requested_by_employee_id'],
-            ['locations', 'manager_employee_id']],
+        'employees' => [['asset_custody', 'employee_id', 'assets', 'asset_id'], ['license_seats', 'employee_id'], ['changes', 'requested_by_employee_id']],
         'assets' => [['connections', 'a_asset_id'], ['connections', 'z_asset_id'], ['power_feeds', 'asset_id'], ['power_feeds', 'source_asset_id'], ['device_configs', 'asset_id'],
             ['circuits', 'a_asset_id'], ['circuits', 'z_asset_id'], ['virtual_machines', 'host_asset_id'], ['published_services', 'asset_id'], ['license_seats', 'asset_id'],
             ['ip_addresses', 'asset_id'], ['checklist_items', 'asset_id'], ['ports', 'asset_id'], ['lags', 'asset_id'], ['asset_share_codes', 'asset_id']],
@@ -66,7 +65,7 @@ final class UndoBatch
         'subnets' => [['ip_addresses', 'subnet_id'], ['ip_ranges', 'subnet_id'], ['circuits', 'subnet_id']],
         'ip_addresses' => [],
         'racks' => [['assets', 'rack_id'], ['rack_items', 'rack_id']],
-        'circuits' => [['connections', 'a_circuit_id'], ['connections', 'z_circuit_id'], ['circuits', 'upstream_circuit_id'], ['published_services', 'circuit_id']],
+        'circuits' => [['connections', 'a_circuit_id'], ['connections', 'z_circuit_id'], ['circuits', 'upstream_circuit_id'], ['circuits', 'replaces_circuit_id'], ['published_services', 'circuit_id']],
         'virtual_machines' => [['license_seats', 'virtual_machine_id'], ['ip_addresses', 'virtual_machine_id']],
         'connections' => [],
     ];
@@ -192,6 +191,10 @@ final class UndoBatch
         }
         $uses = [...array_map(fn (array $use) => [DB::table($use[0])->where($use[1], $record->getKey()), $use], self::USES[$recordType] ?? []),
             ...array_map(fn (array $use) => [DB::table($use[0])->where("{$use[1]}_type", $record->getMorphClass())->where("{$use[1]}_id", $record->getKey()), $use], self::LINKED_FROM)];
+        if ($recordType === 'employees') {
+            // Employee fields hold public ids among a location's custom values.
+            $uses[] = [DB::table('locations')->whereRaw("json_search(custom, 'one', ?) is not null", [$record->getAttribute('public_id')]), ['locations', 'custom']];
+        }
         foreach ($uses as [$query, $use]) {
             [$owner, $ownerColumn] = [$use[2] ?? $use[0], $use[3] ?? 'id'];
             $except = in_array($use[0], self::HISTORY, true) ? $deleted : array_merge_recursive($deleted, $restored);

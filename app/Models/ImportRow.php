@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * One row a spreadsheet import read, kept until the import is completed or discarded. It holds the row's values as read
- * (`values`, by field), how it was read (`status`: new, changed, unchanged, conflict or invalid), why it is invalid
+ * (`values`, by field, with those set for the import on a row adding a record), how it was read (`status`: new, changed, unchanged, conflict or invalid), why it is invalid
  * (`reason`, and `errors` by field), the record it changes (`record_id`), every record it matched (`candidates`), the fields that differ from its record, old beside new (`changes`), the list values it names
  * that the company lacks (`proposed`, a list of [record type, name]), and the other rows of the file that repeat its keys
  * or record, or share its name (`flags`, {repeated, shared_name}). The person reviewing it adds the values they typed

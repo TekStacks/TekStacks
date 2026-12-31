@@ -2,8 +2,9 @@
 
 namespace App\Catalog;
 
+use App\Assets\FieldKind;
 use App\Auth\Actor;
-use App\Features\Feature;
+use App\Models\AssetField;
 use App\Models\Employee;
 use App\Models\Location;
 use App\People\Employees;
@@ -15,18 +16,15 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Fieldset;
-use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Components\Utilities\Set;
-use Illuminate\Support\Str;
 
 /**
  * The location form, shared by Configure's Locations and the location's own page: its name, address, map position
- * (latitude and longitude entered by hand), labeled phone and fax numbers, branch manager, notes and custom fields. The branch manager is one of the client's employees; someone
- * not yet an employee is added from the form through Employees, as Branch Manager at this location.
+ * (latitude and longitude entered by hand), labeled phone and fax numbers, notes and custom fields.
+ * Each Employee field names one of the client's employees; someone not yet an employee is added
+ * from the form through Employees, at this location.
  */
 final class LocationForm
 {
@@ -61,10 +59,9 @@ final class LocationForm
                     TextInput::make('number')->tel()->required()->maxLength(50)->columnSpan(5),
                     Select::make('kind')->options(Location::PHONE_KINDS)->default('phone')->required()->selectablePlaceholder(false)->columnSpan(3),
                 ]),
-            self::manager($location, $organizationId),
-            Hidden::make('new_manager'),
+            Hidden::make('new_employees'),
             Textarea::make('notes')->rows(2),
-            CustomValues::section('location'),
+            CustomValues::section('location', $organizationId, $location?->custom, $location?->getKey()),
         ];
     }
 
@@ -75,21 +72,22 @@ final class LocationForm
     }
 
     /**
-     * After the form's location is saved: a branch manager added from the form while adding the location had no
-     * location yet, so they get this one.
+     * After the form's location is saved: employees added from the form while adding the location had no location yet,
+     * so each one an Employee field names gets this one.
      *
      * @param  array<string, mixed>  $data
      */
-    public static function placeNewManager(?Actor $actor, Location $location, array $data): void
+    public static function placeNewEmployees(?Actor $actor, Location $location, array $data): void
     {
-        if (blank($data['new_manager'] ?? null) || $location->manager_employee_id === null) {
+        $added = $data['new_employees'] ?? [];
+        if (blank($added)) {
             return;
         }
-        $manager = Employee::withoutGlobalScope(OrganizationScope::class)->where('organization_id', $location->organization_id)
-            ->whereKey($location->manager_employee_id)->where('public_id', (string) $data['new_manager'])->whereNull('location_id')->first();
-        if ($manager !== null) {
-            app(Employees::class)->save($actor, $manager, ['location_id' => $location->getKey()]);
-        }
+        $fields = AssetField::for('location')->where('kind', FieldKind::Employee)->pluck('key');
+        $named = collect($location->custom)->only($fields)->values();
+        Employee::withoutGlobalScope(OrganizationScope::class)->where('organization_id', $location->organization_id)
+            ->whereIn('public_id', $named->intersect($added))->whereNull('location_id')
+            ->get()->each(fn (Employee $employee) => app(Employees::class)->save($actor, $employee, ['location_id' => $location->getKey()]));
     }
 
     /** A number's row label: "Main: 555 0100", the number alone with no label, "New number" before one is typed. */
@@ -103,45 +101,5 @@ final class LocationForm
             $label === '' => $number,
             default => "{$label}: {$number}",
         };
-    }
-
-    private static function manager(?Location $location, int $organizationId): Select
-    {
-        $user = auth()->user();
-
-        return Select::make('manager_employee_id')->label('Branch manager')->placeholder('None')->searchable()
-            ->visible(fn () => auth()->user()->can('employees.view'))
-            ->options(fn () => Employee::withoutGlobalScope(OrganizationScope::class)->where('organization_id', $organizationId)
-                ->where(fn ($q) => $q->where('account_enabled', true)->when($location?->manager_employee_id, fn ($q, $id) => $q->orWhere('id', $id)))
-                ->orderBy('name')->get()->mapWithKeys(fn (Employee $e) => [$e->public_id => $e->name.($e->job_title ? ', '.$e->job_title : '')]))
-            ->publicIds(Employee::class)
-            ->helperText('One of the people who work here. Someone not in TekStacks yet can be added as an employee.')
-            ->createOptionModalHeading('Add a branch manager')
-            ->createOptionForm($user?->can('employees.manage') && ! app(Tenancy::class)->viewingAllOrganizations() ? [
-                TextInput::make('name')->required()->maxLength(255),
-                TextInput::make('email')->email()->maxLength(255)
-                    ->rule(fn () => fn (string $attribute, mixed $value, Closure $fail) => blank($value)
-                        || ! Employee::withoutGlobalScope(OrganizationScope::class)->where('organization_id', $organizationId)->where('email', Str::lower(trim($value)))->exists()
-                        || $fail('Someone here already has that email.')),
-                TextInput::make('job_title')->label('Job title')->default('Branch Manager')->maxLength(255),
-                Grid::make(2)->schema([
-                    TextInput::make('phone')->label('Desk phone')->tel()->maxLength(40),
-                    TextInput::make('mobile')->tel()->maxLength(40),
-                ]),
-                Toggle::make('start_onboarding')->label('Start onboarding')->helperText('Starts an onboarding checklist for them.')
-                    ->default(fn () => (bool) (app(Tenancy::class)->tenant()->settings['onboard_auto'] ?? false))
-                    ->visible(fn () => app(Tenancy::class)->tenant()->hasFeature(Feature::Checklists) && auth()->user()->can('checklists.manage')),
-            ] : null)
-            ->createOptionUsing(function (array $data, Set $set) use ($location) {
-                [$employee] = app(Employees::class)->add(auth()->user(), [
-                    'name' => $data['name'], 'email' => $data['email'] ?? null, 'phone' => $data['phone'] ?? null, 'mobile' => $data['mobile'] ?? null,
-                    'job_title' => filled($data['job_title'] ?? null) ? $data['job_title'] : 'Branch Manager', 'location_id' => $location?->getKey(),
-                ], (bool) ($data['start_onboarding'] ?? false));
-                if ($location === null) {
-                    $set('new_manager', $employee->public_id);
-                }
-
-                return $employee->public_id;
-            });
     }
 }

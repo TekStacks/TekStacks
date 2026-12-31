@@ -7,12 +7,10 @@ use App\Audit\AuditContext;
 use App\Auth\Actor;
 use App\Models\ImportBatch;
 use App\Models\IncomingUpdate;
-use App\Models\Organization;
 use App\Models\RejectedValue;
 use App\Models\SourceConnection;
 use App\Models\SourceLink;
 use App\Models\User;
-use App\Tenancy\Concerns\BelongsToOrganization;
 use App\Tenancy\OrganizationScope;
 use App\Tenancy\Tenancy;
 use App\Writes\Authorize;
@@ -34,30 +32,26 @@ use Illuminate\Validation\ValidationException;
  * is tied to, else the current client: the record the source linked its id for the row to (in a file, each key the row
  * carries in order, such as "name:West Branch", or its name when it carries none), else by the type's keys. It then
  * becomes an incoming update: a new record, or the fields that differ from the matched one, old beside new. A
- * connection with no client, in a company that manages clients, matches a row for a record a client owns only by its
- * link, in whichever client the linked record is, and proposes any other row as a new record with no client, for
- * someone to pick one, with each value it names proposed with no client too; a record no client owns, and a value on a
- * company list, waits with no client and is applied as it is. A row equal to its record produces no update and links
- * the record to the source, logged. A row that is not UTF-8 or breaks the type's rules is refused with why. A checkbox
- * custom field reads yes or no, true or false and 1 or 0. A blank cell clears nothing, and a column that is no field of
- * the type, nor one of its custom fields keyed `custom.{key}`, is left out. A list value a row names that the company
- * does not have (a make, a location) is proposed as a new record of its own, once, and not again once rejected. A value
- * someone rejected for the record is not proposed again while the source sends it unchanged. A type whose values class
- * says so matches rows and names the source's ids for them its own way (a device model by its make and model together),
- * and refuses a row whose record it may not change. A row matching a record of a type that is only ever added (a seat,
- * a cable) proposes nothing. A row of a file equal to one of the type's CSV template sample rows proposes nothing and
- * is counted skipped, as is a row that matches no record when the rows only fill in records already there: it proposes
- * nothing, not even a list value it names. From a connection with no client such a row with no link is matched in every
- * client and proposed in the one client holding its record, and skipped when none or more than one does. A secret field
- * (a license key) waits encrypted. A full sync (never a file) of a type with an ending status that sends at least one
- * row proposes that status for each current record the connection linked and no longer sends (a service canceled or let
- * go, a person left), in the record's own client, never a deletion; a later sync of the same connection that sends or
- * matches the record withdraws such a proposal still waiting, logged. Rows that stop partway with an Incomplete are
- * proposed as far as they came, none as gone, and the Incomplete is thrown on. Writes one batch, or finishes the queued
- * batch it is given, logged once, with the connection the rows came through. Needs imports.run; nothing is written to
- * the records themselves, unless the connection has auto-apply on: then each update that needs no client picked, other
- * than a record to end, is applied as it arrives, as the source, list values first, and one its write class refuses
- * stays pending with why.
+ * connection with no client yet, in a company that manages clients, is refused. A row equal to its record produces no
+ * update and links the record to the source, logged. A row that is not UTF-8 or breaks the type's rules is refused with
+ * why. A checkbox custom field reads yes or no, true or false and 1 or 0. An Employee custom field names an employee of
+ * the client by email; a cell that names nobody is left out and listed with why. A blank cell clears nothing, and a column
+ * that is no field of the type, nor one of its custom fields keyed `custom.{key}`, is left out. A list value a row
+ * names that the company does not have (a make, a location) is proposed as a new record of its own, once, and not again
+ * once rejected. A value someone rejected for the record is not proposed again while the source sends it unchanged. A
+ * type whose values class says so matches rows and names the source's ids for them its own way (a device model by its
+ * make and model together), and refuses a row whose record it may not change. A row matching a record of a type that is
+ * only ever added (a seat, a cable) proposes nothing. A row of a file equal to one of the type's CSV template sample
+ * rows proposes nothing and is counted skipped, as is a row that matches no record when the rows only fill in records
+ * already there: it proposes nothing, not even a list value it names. A secret field (a license key) waits encrypted. A
+ * full sync (never a file) of a type with an ending status that sends at least one row proposes that status for each
+ * current record the connection linked and no longer sends (a service canceled or let go, a person left), never a
+ * deletion; a later sync of the same connection that sends or matches the record withdraws such a proposal still
+ * waiting, logged. Rows that stop partway with an Incomplete are proposed as far as they came, none as gone, and the
+ * Incomplete is thrown on. Writes one batch, or finishes the queued batch it is given, logged once, with the connection
+ * the rows came through. Needs imports.run; nothing is written to the records themselves, unless the connection has
+ * auto-apply on: then each update, other than a record to end, is applied as it arrives, as the source, list values
+ * first, and one its write class refuses stays pending with why.
  *
  * @api
  */
@@ -76,6 +70,7 @@ final class Intake
      *
      * @throws \InvalidArgumentException when the source or the record type is unknown, rows cannot be matched on the
      *                                   field, or the connection is another source's
+     * @throws Conflict when the connection has no client yet, in a company that manages clients
      * @throws Incomplete when the rows stop before the last, once what came is proposed and nothing as gone
      */
     public function __invoke(?Actor $actor, string $source, string $recordType, iterable $rows, ?ImportBatch $batch = null, ?string $matchOn = null, ?SourceConnection $connection = null, bool $full = false, bool $updatesOnly = false): ImportBatch
@@ -98,6 +93,9 @@ final class Intake
         if ($connection !== null && $connection->source !== $source->key) {
             throw new \InvalidArgumentException("{$connection->name} is not a connection of {$source->name}.");
         }
+        if ($connection?->needsClient()) {
+            throw new Conflict($connection->needsClientReason());
+        }
         $type = RecordTypes::get($recordType);
         if ($source->kind !== 'file') {
             $type['keys'] = $type['sync_keys'] ?? $type['keys'];
@@ -112,6 +110,7 @@ final class Intake
         $rules = RecordTypes::rules($recordType);
         $attributes = array_map(strtolower(...), $fields);
         $checkboxes = RecordTypes::checkboxes($recordType);
+        $employees = EmployeeCells::of($recordType, $actor);
 
         $started = now();
         $counts = ['new' => 0, 'changed' => 0, 'unchanged' => 0];
@@ -122,15 +121,6 @@ final class Intake
         $skipped = 0;
         $sent = [];
         $seen = [];
-        // The values of each row that waits for someone to pick its client.
-        $unplaced = [];
-        // The company's clients, read once when a row needs them.
-        $clients = null;
-        $tenancy = app(Tenancy::class);
-        // A connection with no client, in a company that manages clients, proposes a record a client owns in the client of
-        // the record a row is linked to, else with no client, and a record no client owns with no client.
-        $clientless = $connection !== null && $connection->organization_id === null && $tenancy->tenant()->managesClients();
-        $noClient = $clientless && self::clientOwned($model);
         // A sync of a type that can end says which records are still there and, when it is full, which are gone.
         $ending = $source->kind !== 'file' ? ($type['ending'] ?? null) : null;
 
@@ -142,13 +132,13 @@ final class Intake
         $later = [];
 
         // Proposes the row's update against its record in the client in view.
-        $propose = function (int|string $row, array $values, array $sourceIds, bool $last = false) use ($source, $connection, $recordType, $model, $type, $checkboxes, $clientless, $noClient, $ending, $tenancy, $claimed, $updatesOnly, &$counts, &$refused, &$proposed, &$listed, &$seen, &$later, &$skipped): void {
+        $propose = function (int|string $row, array $values, array $sourceIds, bool $last = false) use ($source, $connection, $recordType, $model, $type, $checkboxes, $employees, $ending, $claimed, $updatesOnly, &$counts, &$refused, &$proposed, &$listed, &$seen, &$later, &$skipped): void {
             $linked = $this->linked($source, $connection, $recordType, $model, $sourceIds);
             $sourceId = $linked[2] ?? (array_values($sourceIds)[0] ?? null);
             $loose = false;
             [$record, $matchedOn] = $linked ?? $this->match($model, $type, $values, $last ? $seen : $seen + $claimed, $loose);
             if ($loose && ! $last) {
-                $later[] = [$row, $values, $sourceIds, $noClient ? $tenancy->organization() : null];
+                $later[] = [$row, $values, $sourceIds];
 
                 return;
             }
@@ -165,11 +155,15 @@ final class Intake
 
                 return;
             }
+            foreach ($employees->unmatched($values) as $reason) {
+                $refused[] = ['row' => $row, 'reason' => $reason];
+            }
+            $values = $employees->read($values);
             // A sync sending a record says it is still there, so a rejected proposal to end it is forgotten.
             $present = $ending !== null && $record !== null ? [$ending[0] => $ending[1]] : [];
             // A record of a type that is only ever added is left as it is.
             $diff = $record !== null && ($type['add_only'] ?? false) ? []
-                : $this->unrejected($source, $recordType, $record, $sourceId, $values + $present, self::diff($recordType, $type, $record, $values, $checkboxes, $matchedOn), $clientless && ! $noClient);
+                : $this->unrejected($source, $recordType, $record, $sourceId, $values + $present, self::diff($recordType, $type, $record, $values, $checkboxes, $matchedOn));
             if ($diff === []) {
                 $counts['unchanged']++;
                 if ($linked === null && $record !== null && $sourceId !== null) {
@@ -182,18 +176,11 @@ final class Intake
             $kind = $record === null ? 'new' : 'changed';
             $counts[$kind]++;
             $row = is_int($row) ? $row : null;
-            $client = match (true) {
-                $noClient => ['organization_id' => $tenancy->organization()->getKey()],
-                $clientless => ['organization_id' => null],
-                default => [],
-            };
             $proposed[] = ['row' => $row, 'record_type' => $recordType, 'kind' => $kind, 'record_id' => $record?->getKey(),
-                'source_record_id' => $sourceId, 'values' => RecordTypes::seal($recordType, $diff), ...$client];
+                'source_record_id' => $sourceId, 'values' => RecordTypes::seal($recordType, $diff)];
             foreach (isset($type['values']) ? $type['values']::unlisted($diff) : [] as [$list, $name]) {
-                // A value on a company list from a connection with no client waits with no client.
-                $none = $clientless && ! self::clientOwned(RecordWriters::MODELS[$list]);
-                $listed[$none ? 'none' : ($client['organization_id'] ?? 0)][$list][mb_strtolower($name)] ??= ['row' => $row, 'record_type' => $list, 'kind' => 'new', 'record_id' => null,
-                    'source_record_id' => "name:{$name}", 'values' => ['name' => ['old' => null, 'new' => $name]], ...($none ? ['organization_id' => null] : $client)];
+                $listed[$list][mb_strtolower($name)] ??= ['row' => $row, 'record_type' => $list, 'kind' => 'new', 'record_id' => null,
+                    'source_record_id' => "name:{$name}", 'values' => ['name' => ['old' => null, 'new' => $name]]];
             }
         };
 
@@ -231,6 +218,11 @@ final class Intake
 
                 continue;
             }
+            if (($reasons = $employees->refused($values)) !== []) {
+                $refused[] = ['row' => $row, 'reason' => reset($reasons)];
+
+                continue;
+            }
 
             $sourceIds = $source->kind === 'file' ? [] : ['' => (string) $row];
             foreach ($source->kind === 'file' ? array_intersect($type['keys'], array_keys($values)) : [] as $key) {
@@ -243,76 +235,25 @@ final class Intake
                 $sourceIds['name'] = "name:{$values['name']}";
             }
 
-            if (! $noClient) {
-                $propose($row, $values, $sourceIds);
-
-                continue;
-            }
-            if (($client = $this->linkedClient($source, $connection, $recordType, $model, $sourceIds)) !== null) {
-                $tenancy->inOrganization($client, fn () => $propose($row, $values, $sourceIds));
-
-                continue;
-            }
-
-            // Rows that only fill in records go to the one client holding the record they match, and are skipped otherwise.
-            if ($updatesOnly) {
-                $clients ??= Organization::query()->get();
-                $holders = $clients->filter(fn (Organization $client) => $tenancy->inOrganization($client, fn () => $this->match($model, $type, $values, $seen)[0] !== null));
-                if ($holders->count() === 1) {
-                    $tenancy->inOrganization($holders->sole(), fn () => $propose($row, $values, $sourceIds));
-                } else {
-                    $skipped++;
-                }
-
-                continue;
-            }
-            // Nothing tells which client the row is for, so it is proposed as new and waits for someone to pick one.
-            $unplaced[] = $values;
-            $sourceId = array_values($sourceIds)[0] ?? null;
-            $diff = $this->unrejected($source, $recordType, null, $sourceId, $values, array_map(fn ($value) => ['old' => null, 'new' => $value], $values), withoutClient: true);
-            if ($diff === []) {
-                $counts['unchanged']++;
-
-                continue;
-            }
-            $counts['new']++;
-            $row = is_int($row) ? $row : null;
-            $proposed[] = ['row' => $row, 'record_type' => $recordType, 'kind' => 'new', 'record_id' => null,
-                'source_record_id' => $sourceId, 'values' => RecordTypes::seal($recordType, $diff), 'organization_id' => null];
-            // Each value it names is proposed with no client too: one a client keeps a list of always, one on a company list
-            // only when the company lacks it.
-            foreach (isset($type['values']) && defined($type['values'].'::LISTS') ? array_intersect_key($type['values']::LISTS, $diff) : [] as $field => [$list]) {
-                $name = $diff[$field]['new'];
-                if (self::clientOwned(RecordWriters::MODELS[$list]) || $type['values']::listed($field, $name) === null) {
-                    $listed['none'][$list][mb_strtolower($name)] ??= ['row' => $row, 'record_type' => $list, 'kind' => 'new', 'record_id' => null,
-                        'source_record_id' => "name:{$name}", 'values' => ['name' => ['old' => null, 'new' => $name]], 'organization_id' => null];
-                }
-            }
+            $propose($row, $values, $sourceIds);
         }
 
-        // Each row that waited is matched again in the client a connection with no client found its record in.
-        foreach ($later as [$row, $values, $sourceIds, $client]) {
-            $client === null ? $propose($row, $values, $sourceIds, true) : $tenancy->inOrganization($client, fn () => $propose($row, $values, $sourceIds, true));
+        // Each row that waited is matched again among the records no row has taken.
+        foreach ($later as [$row, $values, $sourceIds]) {
+            $propose($row, $values, $sourceIds, true);
         }
 
         // A list value proposed once waits for its first proposal to be applied or rejected, and one rejected is not proposed again.
-        foreach ($listed as $organization => $lists) {
-            $withoutClient = $organization === 'none';
-            $check = function () use ($source, $lists, $withoutClient, &$counts, &$proposed) {
-                foreach ($lists as $list => $entries) {
-                    foreach ($entries as $lower => $update) {
-                        $name = $update['values']['name']['new'];
-                        $pending = $withoutClient ? IncomingUpdate::withoutGlobalScope(OrganizationScope::class)->whereNull('organization_id') : IncomingUpdate::query();
-                        if ($this->unrejected($source, $list, null, $update['source_record_id'], ['name' => $name], $update['values'], $withoutClient) !== []
-                            && ! $pending->where('record_type', $list)->whereIn('state', IncomingUpdate::OPEN)
-                                ->whereRaw("LOWER(JSON_UNQUOTE(JSON_EXTRACT(`values`, '$.name.new'))) = ?", [$lower])->exists()) {
-                            $counts['new']++;
-                            $proposed[] = $update;
-                        }
-                    }
+        foreach ($listed as $list => $entries) {
+            foreach ($entries as $lower => $update) {
+                $name = $update['values']['name']['new'];
+                if ($this->unrejected($source, $list, null, $update['source_record_id'], ['name' => $name], $update['values']) !== []
+                    && ! IncomingUpdate::query()->where('record_type', $list)->whereIn('state', IncomingUpdate::OPEN)
+                        ->whereRaw("LOWER(JSON_UNQUOTE(JSON_EXTRACT(`values`, '$.name.new'))) = ?", [$lower])->exists()) {
+                    $counts['new']++;
+                    $proposed[] = $update;
                 }
-            };
-            is_int($organization) && $organization !== 0 ? $tenancy->inOrganization(Organization::query()->findOrFail($organization), $check) : $check();
+            }
         }
 
         if ($skipped > 0) {
@@ -320,19 +261,19 @@ final class Intake
         }
         // A sync withdraws its connection's waiting proposal to end a record it sent or matched.
         if ($ending !== null) {
-            $this->withdrawMissing($source, $connection, $recordType, $clientless, $sent, $seen);
+            $this->withdrawMissing($source, $connection, $recordType, $sent, $seen);
         }
         // Only a full sync that sent at least one row says what is gone: an empty one more likely failed than emptied out.
         if ($ending !== null && $full && $stopped === null && $read > 0) {
-            $missing = $this->missing($source, $connection, $recordType, $model, $type, $ending, $clientless, $sent, $seen, $unplaced);
+            $missing = $this->missing($source, $connection, $recordType, $model, $ending, $sent, $seen);
             $counts['missing'] = count($missing);
             array_push($proposed, ...$missing);
         }
 
         // A new batch is dated when the rows began, so a link seen since then was sent by this sync.
-        $batch = DB::transaction(function () use ($actor, $source, $recordType, $counts, $refused, $proposed, $read, $batch, $connection, $clientless, $started) {
+        $batch = DB::transaction(function () use ($actor, $source, $recordType, $counts, $refused, $proposed, $read, $batch, $connection, $started) {
             $batch ??= (new ImportBatch)->forceFill(['source' => $source->key, 'record_type' => $recordType, 'started_by_user_id' => $actor instanceof User ? $actor->getKey() : null,
-                'created_at' => $started, ...($clientless ? ['organization_id' => null] : [])]);
+                'created_at' => $started]);
             $batch->forceFill(['counts' => $counts, 'refused' => $refused, 'state' => 'done', 'progress' => $read,
                 ...($connection === null ? [] : ['source_connection_id' => $connection->getKey()])])->save();
 
@@ -369,32 +310,34 @@ final class Intake
     }
 
     /**
-     * The record of the record type the values match in the client in view, by the type's keys, and the fields that
-     * differ from it, old beside new (none for a type that is only ever added), each secret field encrypted; or null when
-     * none matches. Secret fields among the values are given encrypted. For a type with ties, a record the update's
-     * connection linked to another id that its sync sent, or that was linked since, is left out, as the sync leaves it out.
+     * The record in the client in view that an update for a new record is for, and the fields that differ from it, old
+     * beside new (none for a type that is only ever added), each secret field encrypted; or null when it has none. It is
+     * the record the connection linked the source's id to, else the one the type's keys match. For a type with ties, a
+     * record the connection linked to another id that the update's sync sent, or that was linked since, is left out.
      *
-     * @param  array<string, string>  $values
-     * @param  IncomingUpdate|null  $update  the update the values come from, if any
+     * @param  array<int, mixed>  $taken  the keys of records a tie leaves out as well
+     * @param  bool  $loose  set when records share the update's key but none of them holds every tie it carries
      * @return array{0: Model, 1: array<string, array{old: ?string, new: string}>}|null
      *
      * @internal
      */
-    public function matched(string $source, string $recordType, array $values, ?IncomingUpdate $update = null): ?array
+    public function matched(SourceConnection $connection, IncomingUpdate $update, array $taken = [], bool &$loose = false): ?array
     {
+        $recordType = $update->record_type;
         $type = RecordTypes::get($recordType);
-        if (app(Sources::class)->get($source)->kind !== 'file') {
-            $type['keys'] = $type['sync_keys'] ?? $type['keys'];
-            $type['same'] = $type['sync_same'] ?? [];
-            $type['ties'] = $type['sync_ties'] ?? [];
+        $type['keys'] = $type['sync_keys'] ?? $type['keys'];
+        $type['same'] = $type['sync_same'] ?? [];
+        $type['ties'] = $type['sync_ties'] ?? [];
+        $values = RecordTypes::open($recordType, array_map(fn (array $field) => $field['new'], $update->values));
+        $model = RecordWriters::MODELS[$recordType];
+        $links = SourceLink::query()->where('source', $update->source)->where('source_connection_id', $connection->getKey())->where('record_type', $recordType);
+        $linkedId = (clone $links)->where('external_id', $update->source_record_id)->value('record_id');
+        [$record, $matchedOn] = [$linkedId === null ? null : $model::query()->whereKey($linkedId)->first(), null];
+        if ($record === null) {
+            $claimed = $type['ties'] === [] ? [] : array_fill_keys($links->where('external_id', '!=', (string) $update->source_record_id)
+                ->where('last_seen_at', '>=', $update->batch()->withoutGlobalScope(OrganizationScope::class)->value('created_at'))->pluck('record_id')->all(), true);
+            [$record, $matchedOn] = $this->match($model, $type, $values, $claimed + $taken, $loose);
         }
-        $values = RecordTypes::open($recordType, $values);
-        $batch = $update === null || ($type['ties'] ?? []) === [] ? null
-            : ImportBatch::withoutGlobalScope(OrganizationScope::class)->whereKey($update->import_batch_id)->whereNotNull('source_connection_id')->first();
-        $claimed = $batch === null ? [] : array_fill_keys(SourceLink::query()->where('source', $source)->where('source_connection_id', $batch->source_connection_id)
-            ->where('record_type', $recordType)->where('external_id', '!=', (string) $update->source_record_id)->where('last_seen_at', '>=', $batch->created_at)
-            ->pluck('record_id')->all(), true);
-        [$record, $matchedOn] = $this->match(RecordWriters::MODELS[$recordType], $type, $values, $claimed);
         if ($record === null) {
             return null;
         }
@@ -430,25 +373,15 @@ final class Intake
     }
 
     /**
-     * Whether records of the model belong to a client.
-     *
-     * @param  class-string<Model>  $model
-     */
-    private static function clientOwned(string $model): bool
-    {
-        return in_array(BelongsToOrganization::class, class_uses_recursive($model), true);
-    }
-
-    /**
-     * Applies each update of the batch that needs no client picked, other than a record to end, as its source, the list
+     * Applies each update of the batch, other than a record to end, as its source, the list
      * values it proposes before the records that wait for them. One refused stays pending with why, and the rest still
      * apply.
      */
     private function autoApply(ImportBatch $batch): void
     {
         $apply = app(ApplyIncomingUpdate::class);
-        $updates = IncomingUpdate::withoutGlobalScope(OrganizationScope::class)->where('import_batch_id', $batch->getKey())
-            ->where('state', IncomingUpdate::PENDING)->where('kind', '!=', IncomingUpdate::STATUS)->orderBy('id')->get()->reject(fn (IncomingUpdate $update) => $update->needsClient())
+        $updates = IncomingUpdate::query()->where('import_batch_id', $batch->getKey())
+            ->where('state', IncomingUpdate::PENDING)->where('kind', '!=', IncomingUpdate::STATUS)->orderBy('id')->get()
             ->sortBy(fn (IncomingUpdate $update) => $update->record_type === $batch->record_type ? 1 : 0);
         foreach ($updates as $update) {
             try {
@@ -483,69 +416,32 @@ final class Intake
     }
 
     /**
-     * The client of the record the source linked one of the row's ids to through the connection, in any of the company's
-     * clients, or null when nothing is linked.
-     *
-     * @param  class-string<Model>  $model
-     * @param  array<string, string>  $sourceIds
-     */
-    private function linkedClient(Source $source, SourceConnection $connection, string $recordType, string $model, array $sourceIds): ?Organization
-    {
-        foreach ($sourceIds as $sourceId) {
-            $link = SourceLink::withoutGlobalScope(OrganizationScope::class)->where('source', $source->key)->where('source_connection_id', $connection->getKey())->where('record_type', $recordType)->where('external_id', $sourceId)->first();
-            if ($link !== null && $model::query()->withoutGlobalScope(OrganizationScope::class)->whereKey($link->record_id)->where('organization_id', $link->organization_id)->exists()) {
-                return $link->organization;
-            }
-        }
-
-        return null;
-    }
-
-    /**
      * A proposal to end each current record of the record type the source linked through the connection that this sync
-     * neither sent nor matched, in the record's own client, unless one is already waiting for it or someone rejected it.
-     * A connection with no client, in a company that manages clients, covers the records it linked in every client. For a
-     * type with ties it leaves out a record a row waiting for its client would match there, since that row may be the
-     * record under a new id (a renewed certificate).
+     * neither sent nor matched, unless one is already waiting for it or someone rejected it.
      *
      * @param  class-string<Model>  $model
-     * @param  array<string, mixed>  $type  the record type, with the keys a sync matches on
      * @param  array{0: string, 1: string, 2: string}  $ending  the field that ends a record, its current value and its ending one
      * @param  array<string, true>  $sent  the source's ids for the rows it sent
      * @param  array<int, true>  $seen  the keys of the records those rows matched
-     * @param  list<array<string, string>>  $unplaced  the values of each row waiting for its client
      * @return list<array<string, mixed>>
      */
-    private function missing(Source $source, ?SourceConnection $connection, string $recordType, string $model, array $type, array $ending, bool $clientless, array $sent, array $seen, array $unplaced): array
+    private function missing(Source $source, ?SourceConnection $connection, string $recordType, string $model, array $ending, array $sent, array $seen): array
     {
         [$field, $current, $ended] = $ending;
-        $links = $this->links($source, $connection, $recordType, $clientless)
+        $links = $this->links($source, $connection, $recordType)
             ->reject(fn (SourceLink $link) => isset($sent[$link->external_id]) || isset($seen[$link->record_id]));
         $proposed = [];
-        foreach ($links->groupBy('organization_id') as $inClient) {
-            $check = function () use ($source, $recordType, $model, $type, $field, $current, $ended, $inClient, $clientless, $seen, $unplaced, &$proposed) {
-                $matched = [];
-                foreach (($type['ties'] ?? []) === [] ? [] : $unplaced as $values) {
-                    $record = $this->match($model, $type, $values, $seen)[0];
-                    if ($record !== null) {
-                        $matched[$record->getKey()] = true;
-                    }
-                }
-                foreach ($inClient as $link) {
-                    $record = isset($proposed[$link->record_id]) || isset($matched[$link->record_id]) ? null : $model::query()->whereKey($link->record_id)->where($field, $current)->first();
-                    if ($record === null || IncomingUpdate::query()->where('source', $source->key)->where('record_type', $recordType)
-                        ->where('kind', IncomingUpdate::STATUS)->where('record_id', $record->getKey())->whereIn('state', IncomingUpdate::OPEN)->exists()) {
-                        continue;
-                    }
-                    $diff = $this->unrejected($source, $recordType, $record, null, [$field => $ended], [$field => ['old' => $current, 'new' => $ended]]);
-                    if ($diff !== []) {
-                        $proposed[$record->getKey()] = ['row' => null, 'record_type' => $recordType, 'kind' => IncomingUpdate::STATUS,
-                            'record_id' => $record->getKey(), 'source_record_id' => null, 'values' => $diff,
-                            ...($clientless ? ['organization_id' => $link->organization_id] : [])];
-                    }
-                }
-            };
-            $clientless ? app(Tenancy::class)->inOrganization($inClient->first()->organization, $check) : $check();
+        foreach ($links as $link) {
+            $record = isset($proposed[$link->record_id]) ? null : $model::query()->whereKey($link->record_id)->where($field, $current)->first();
+            if ($record === null || IncomingUpdate::query()->where('source', $source->key)->where('record_type', $recordType)
+                ->where('kind', IncomingUpdate::STATUS)->where('record_id', $record->getKey())->whereIn('state', IncomingUpdate::OPEN)->exists()) {
+                continue;
+            }
+            $diff = $this->unrejected($source, $recordType, $record, null, [$field => $ended], [$field => ['old' => $current, 'new' => $ended]]);
+            if ($diff !== []) {
+                $proposed[$record->getKey()] = ['row' => null, 'record_type' => $recordType, 'kind' => IncomingUpdate::STATUS,
+                    'record_id' => $record->getKey(), 'source_record_id' => null, 'values' => $diff];
+            }
         }
 
         return array_values($proposed);
@@ -558,16 +454,16 @@ final class Intake
      * @param  array<string, true>  $sent  the source's ids for the rows it sent
      * @param  array<int, true>  $seen  the keys of the records those rows matched
      */
-    private function withdrawMissing(Source $source, ?SourceConnection $connection, string $recordType, bool $clientless, array $sent, array $seen): void
+    private function withdrawMissing(Source $source, ?SourceConnection $connection, string $recordType, array $sent, array $seen): void
     {
-        $present = $this->links($source, $connection, $recordType, $clientless)->filter(fn (SourceLink $link) => isset($sent[$link->external_id]))
+        $present = $this->links($source, $connection, $recordType)->filter(fn (SourceLink $link) => isset($sent[$link->external_id]))
             ->pluck('record_id')->merge(array_keys($seen))->unique()->values()->all();
         if ($present === []) {
             return;
         }
         $batches = ImportBatch::withoutGlobalScope(OrganizationScope::class)->where('source', $source->key)
             ->where('source_connection_id', $connection?->getKey())->select('id');
-        $waiting = ($clientless ? IncomingUpdate::withoutGlobalScope(OrganizationScope::class) : IncomingUpdate::query())
+        $waiting = IncomingUpdate::query()
             ->where('source', $source->key)->where('record_type', $recordType)->where('kind', IncomingUpdate::STATUS)
             ->whereIn('state', IncomingUpdate::OPEN)->whereIn('record_id', $present)->whereIn('import_batch_id', $batches)->get();
         foreach ($waiting as $update) {
@@ -579,14 +475,13 @@ final class Intake
     }
 
     /**
-     * The links the source made to records of the record type through the connection, in the client in view, or in every
-     * client for a connection with no client.
+     * The links the source made to records of the record type through the connection, in the client in view.
      *
      * @return Collection<int, SourceLink>
      */
-    private function links(Source $source, ?SourceConnection $connection, string $recordType, bool $clientless): Collection
+    private function links(Source $source, ?SourceConnection $connection, string $recordType): Collection
     {
-        return ($clientless ? SourceLink::withoutGlobalScope(OrganizationScope::class) : SourceLink::query())
+        return SourceLink::query()
             ->where('source', $source->key)->where('source_connection_id', $connection?->getKey())->where('record_type', $recordType)->get();
     }
 
@@ -608,15 +503,14 @@ final class Intake
      * The changes left once those someone rejected for the record, and the source sends again unchanged, are dropped:
      * the fields of a changed record one by one, a new record only when every value is unchanged. A remembered field the
      * source now sends differently is forgotten (for a new record, all of them), logged as coming through the source.
-     * Without a client, only what was rejected while the update had none counts.
      *
      * @param  array<string, string>  $values  the row's values
      * @param  array<string, array{old: ?string, new: string}>  $diff
      * @return array<string, array{old: ?string, new: string}>
      */
-    private function unrejected(Source $source, string $recordType, ?Model $record, ?string $sourceId, array $values, array $diff, bool $withoutClient = false): array
+    private function unrejected(Source $source, string $recordType, ?Model $record, ?string $sourceId, array $values, array $diff): array
     {
-        $memory = RejectedValue::of($source->key, $recordType, $record?->getKey(), $record === null ? $sourceId : null, $withoutClient);
+        $memory = RejectedValue::of($source->key, $recordType, $record?->getKey(), $record === null ? $sourceId : null);
         if ($memory === null) {
             return $diff;
         }

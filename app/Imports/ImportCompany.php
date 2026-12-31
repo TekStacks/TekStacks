@@ -126,6 +126,9 @@ final class ImportCompany
             CauserResolver::setCauser($this->admin);
             $this->tenancy->run($this->tenant, function () use ($path, $archive) {
                 $this->plan($archive);
+                if (! in_array('doc_spaces', $this->order, true)) {
+                    $this->writers->makeSpacesOfFolders();
+                }
                 $this->report->formerLeftOut = $archive->formerLeftOut;
                 foreach (array_intersect_key($archive->linksEmptied, array_flip($this->order)) as $table => $columns) {
                     array_map(fn (string $column, int $count) => $this->report->emptied($table, $column, $count), array_keys($columns), $columns);
@@ -137,7 +140,7 @@ final class ImportCompany
 
                 $files = new ArchiveFiles($zip, $archive);
                 $photos = [
-                    ...(in_array('file_subjects', $this->order, true) ? $this->photos($zip, 'file_subjects', 'file_id', $archive->hashes['file_subjects.csv'] ?? '') : []),
+                    ...(in_array('file_subjects', $this->order, true) ? $this->photos($zip, 'file_subjects', 'file_id', $archive->hashes['file_subjects.csv'] ?? '', 'subject_type') : []),
                     ...(in_array('locations', $this->order, true) ? $this->photos($zip, 'locations', 'image_file_id', $archive->hashes['locations.csv'] ?? '') : []),
                 ];
                 $this->writers->readFilesFrom($files, $photos);
@@ -315,15 +318,21 @@ final class ImportCompany
         $this->copy($zip, $table, $sha256, fn (string $copy) => $this->rows($table, $copy));
     }
 
-    /** @return array<string, true> the public ids $table.csv names in $fileColumn as a record's photo or image */
-    private function photos(ZipArchive $zip, string $table, string $fileColumn, string $sha256): array
+    /**
+     * The public ids $table.csv names in $fileColumn as a record's photo or image. A row whose $typeColumn names a record
+     * that takes files of any type is not a photo.
+     *
+     * @return array<string, true>
+     */
+    private function photos(ZipArchive $zip, string $table, string $fileColumn, string $sha256, ?string $typeColumn = null): array
     {
         $photos = [];
-        $this->copy($zip, $table, $sha256, function (string $copy) use (&$photos, $fileColumn) {
+        $this->copy($zip, $table, $sha256, function (string $copy) use (&$photos, $fileColumn, $typeColumn) {
             $in = fopen($copy, 'r');
-            $column = array_search($fileColumn, fgetcsv($in, null, ',', '"', '') ?: [], true);
+            $header = fgetcsv($in, null, ',', '"', '') ?: [];
+            [$column, $type] = [array_search($fileColumn, $header, true), array_search($typeColumn, $header, true)];
             while ($column !== false && ($cells = fgetcsv($in, null, ',', '"', '')) !== false) {
-                if (is_string($cells[$column] ?? null) && $cells[$column] !== '') {
+                if (is_string($cells[$column] ?? null) && $cells[$column] !== '' && ! ($type !== false && RecordWriters::takesAnyFile((string) ($cells[$type] ?? '')))) {
                     $photos[$cells[$column]] = true;
                 }
             }
@@ -652,6 +661,7 @@ final class ImportCompany
         }
 
         $this->writers->linkLocationImages();
+        $this->writers->finishSpaces();
 
         $this->tenant->forceFill(['staged_at' => null])->save();
         Audit::record('settings', 'company_imported', $this->tenant, ['report' => $this->report->toArray()]);

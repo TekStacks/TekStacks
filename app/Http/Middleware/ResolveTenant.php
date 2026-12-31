@@ -55,9 +55,13 @@ class ResolveTenant
 
         $chosen = $request->session()->get(self::SESSION_KEY);
 
-        if ($chosen === 'all') {
-            $this->tenancy->useAllOrganizations();
-        } elseif ($chosen !== null && ($organization = Organization::find($chosen))) {
+        // `all` names no client: the person goes to the one they last worked in, else the company's own.
+        if ($chosen === 'all' && $request->user() !== null) {
+            $chosen = ($request->user()->lastOrganization() ?? $this->tenancy->tenant()->defaultOrganization())->getKey();
+            $request->session()->put(self::SESSION_KEY, $chosen);
+        }
+
+        if ($chosen !== null && ($organization = Organization::find($chosen))) {
             $this->tenancy->useOrganization($organization);
         }
     }

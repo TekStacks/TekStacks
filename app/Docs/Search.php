@@ -2,8 +2,8 @@
 
 namespace App\Docs;
 
-use App\Models\DocFolder;
 use App\Models\DocPage;
+use App\Models\DocSpace;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\HtmlString;
@@ -23,13 +23,12 @@ class Search
     public const SNIPPET = 160;
 
     /**
-     * $folder is This folder: only pages in it and in every folder below it. $scope narrows the pages further, as the
-     * API's filters do. $offset skips that many results, for the API's pages; the order is total (rank, updated, id),
-     * so pages never overlap.
+     * $space keeps only the pages in it. $scope narrows the pages further, as the API's filters do. $offset skips that
+     * many results, for the API's pages; the order is total (rank, updated, id), so pages never overlap.
      *
      * @return array{results: list<SearchResult>, more: bool}
      */
-    public function __invoke(string $term, bool $withArchived = false, int $limit = self::LIMIT, ?DocFolder $folder = null, ?Closure $scope = null, int $offset = 0): array
+    public function __invoke(string $term, bool $withArchived = false, int $limit = self::LIMIT, ?Closure $scope = null, int $offset = 0, ?DocSpace $space = null): array
     {
         $words = self::words($term);
         if ($words === []) {
@@ -37,8 +36,8 @@ class Search
         }
 
         $likes = array_map(fn (string $word) => '%'.addcslashes($word, '%_\\').'%', $words);
-        $query = DocPage::query()->with('folder:id,public_id,organization_id,parent_id,name')->when(! $withArchived, fn (Builder $q) => $q->active())
-            ->when($folder !== null, fn (Builder $q) => $q->whereIn('folder_id', self::within($folder)))
+        $query = DocPage::query()->when(! $withArchived, fn (Builder $q) => $q->active())
+            ->when($space !== null, fn (Builder $q) => $q->where('space_id', $space->getKey()))
             ->when($scope !== null, $scope);
         foreach ($likes as $like) {
             $query->where(fn (Builder $q) => $q->where('title', 'like', $like)->orWhere('body', 'like', $like));
@@ -50,39 +49,17 @@ class Search
             ->orderByDesc('updated_at')->orderByDesc('id');
 
         $pages = $query->offset($offset)->limit($limit + 1)->get();
-        $paths = $pages->whereNotNull('folder_id')->isEmpty() ? [] : DocFolder::options();
+        $places = PagePlaces::of($pages);
 
         return [
             'results' => $pages->take($limit)->map(fn (DocPage $page) => new SearchResult(
                 $page,
-                $page->folder_id !== null ? ($paths[$page->folder?->public_id] ?? null) : null,
                 self::snippet($page->body, $words),
                 $page->archived_at !== null,
+                $places[$page->getKey()],
             ))->values()->all(),
             'more' => $pages->count() > $limit,
         ];
-    }
-
-    /**
-     * The keys of $folder and every folder below it, in its client.
-     *
-     * @return list<int>
-     */
-    private static function within(DocFolder $folder): array
-    {
-        $byParent = DocFolder::query()->where('organization_id', $folder->organization_id)->whereNotNull('parent_id')
-            ->get(['id', 'parent_id'])->groupBy('parent_id');
-        $keys = [$folder->getKey() => true];
-        for ($open = [$folder->getKey()]; $open !== [];) {
-            foreach ($byParent[array_pop($open)] ?? [] as $child) {
-                if (! isset($keys[$child->getKey()])) {
-                    $keys[$child->getKey()] = true;
-                    $open[] = $child->getKey();
-                }
-            }
-        }
-
-        return array_keys($keys);
     }
 
     /**

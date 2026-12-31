@@ -60,10 +60,9 @@
                 @foreach (\App\Dashboard\Stacks::forDashboard(auth()->user()) as $stack)
                     <section class="rounded-xl bg-white shadow-xs dark:bg-gray-800">
                         <header class="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-3 dark:border-gray-700/60">
-                            <h2 class="flex items-center gap-2 font-semibold text-gray-800 dark:text-gray-100">
-                                <x-filament::icon :icon="$stack['icon']" class="h-5 w-5 text-blue-500" />
-                                {{ $stack['name'] }}
-                            </h2>
+                            <x-heading :level="2" :title="$stack['name']" flush>
+                                <x-slot:before><x-filament::icon :icon="$stack['icon']" class="h-5 w-5 text-blue-500" /></x-slot:before>
+                            </x-heading>
                             <a class="text-sm font-medium text-blue-500 hover:text-blue-600 dark:hover:text-blue-400" href="{{ $stack['href'] }}">Open</a>
                         </header>
                         <ul class="divide-y divide-gray-100 px-5 dark:divide-gray-700/60">

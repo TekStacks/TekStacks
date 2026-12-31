@@ -6,15 +6,17 @@ use App\Inbox\KeptInInbox;
 use App\Models\Tenant;
 use App\Notifications\Concerns\Greets;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Collection;
 
+/** What is a reminder day away, one line each, naming the client in a company that manages clients. */
 class EquipmentDatesReminder extends Notification implements KeptInInbox
 {
     use Greets;
 
-    /** @param  Collection<int, array{date: Carbon, kind: string, title: string, url: string}>  $entries */
+    /** @param  Collection<int, array{date: Carbon, kind: string, title: string, record: Model}>  $entries */
     public function __construct(public readonly Collection $entries, public readonly Tenant $tenant) {}
 
     /** @return list<string> */
@@ -33,7 +35,8 @@ class EquipmentDatesReminder extends Notification implements KeptInInbox
 
         foreach ($this->entries as $entry) {
             $days = (int) today()->diffInDays($entry['date']);
-            $mail->line('- '.$entry['title'].', '.$entry['date']->toFormattedDateString().' ('.trans_choice('in :count day|in :count days', $days).')');
+            $client = $this->tenant->managesClients() ? ' for '.$entry['record']->organization->name : '';
+            $mail->line('- '.$entry['title'].$client.', '.$entry['date']->toFormattedDateString().' ('.trans_choice('in :count day|in :count days', $days).')');
         }
 
         return $mail->action('Open Renewals', $this->tenant->url('/renewals'))

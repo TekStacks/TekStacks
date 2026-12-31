@@ -4,17 +4,22 @@ namespace App\Livewire\Imports;
 
 use App\Filament\Action;
 use App\Imports\DiscardImport;
+use App\Imports\EmployeeCells;
 use App\Imports\RecordTypes;
 use App\Imports\RecordWriters;
 use App\Imports\ReviewImportRow;
 use App\Models\ImportBatch;
 use App\Models\ImportRow;
 use App\Support\CsvCell;
-use App\Tenancy\Tenancy;
 use App\Writes\Conflict;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -36,7 +41,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /**
  * The review of a spreadsheet import's rows before it is completed: each row as the file read it with the edits and
  * decisions made on it, under tabs for every row, those ready, conflicts, those that need fixing, those changed here,
- * those naming a list value the company lacks and those skipped, searched and paged on the server. Opening a row shows
+ * those naming a list value the company lacks and those skipped, searched and paged on the server. Rows can be ticked
+ * across tabs and pages to set one field on all of them. Opening a row shows
  * the record it changes beside it, to copy a current value or type one, and its decisions. Needs imports.run and the
  * permission to see the record type, in one client. Nothing is written to records here: Review changes shows what
  * completing writes. The import can be discarded, and every row downloaded as CSV.
@@ -73,6 +79,12 @@ class ReviewImport extends Component implements HasActions, HasSchemas
     /** @var list<string> the public ids of the rows opened */
     public array $open = [];
 
+    /** @var list<string> the public ids of the rows ticked, on any page */
+    public array $ticked = [];
+
+    /** Whether every row on the page shown that can be ticked is. */
+    public bool $pageTicked = false;
+
     /** How many rows a choice for all settles, once counted in this request. */
     private ?int $awaiting = null;
 
@@ -97,6 +109,38 @@ class ReviewImport extends Component implements HasActions, HasSchemas
     {
         $this->perPage = in_array($this->perPage, self::PAGE_SIZES, true) ? $this->perPage : 25;
         $this->page = 1;
+    }
+
+    /** Ticks every row on the page shown, or unticks them. */
+    public function updatedPageTicked(bool $ticked): void
+    {
+        $page = self::tickable($this->sheet($this->batch())['visible']);
+        $this->ticked = $ticked ? array_values(array_unique([...$this->ticked, ...$page])) : array_values(array_diff($this->ticked, $page));
+    }
+
+    /** Ticks every row the tab and search show, on every page. */
+    public function tickAll(): void
+    {
+        $this->ticked = array_values(array_unique([...$this->ticked, ...self::tickable($this->sheet($this->batch())['filtered'])]));
+        $this->focus('tick-page');
+    }
+
+    /** Unticks every row, on any page. */
+    public function untickAll(): void
+    {
+        $this->ticked = [];
+        $this->focus('tick-page');
+    }
+
+    /**
+     * The public ids of the rows that can be ticked: those not skipped.
+     *
+     * @param  Collection<int, ImportRow>  $rows
+     * @return list<string>
+     */
+    private static function tickable(Collection $rows): array
+    {
+        return $rows->reject(fn (ImportRow $row) => $row->skipped)->pluck('public_id')->values()->all();
     }
 
     /** Opens a row, or closes it when it is open. */
@@ -164,6 +208,7 @@ class ReviewImport extends Component implements HasActions, HasSchemas
                 return;
             }
             $current = RecordTypes::current($type, $record, $field, RecordTypes::checkboxes($type));
+            $current = $current === null ? null : EmployeeCells::of($type, auth()->user())->cell($field, $current);
             if ($current !== null && RecordTypes::copyable($type, $field, $current)) {
                 $review->edit(auth()->user(), $found, $field, $current);
             }
@@ -210,7 +255,7 @@ class ReviewImport extends Component implements HasActions, HasSchemas
         $rows = fn () => Number::format($count()).' '.Str::plural('row', $count());
 
         return Action::make($name)->label($label)->color('gray')->size('sm')
-            ->disabled(fn () => app(Tenancy::class)->viewingAllOrganizations() || $count() === 0)
+            ->disabled(fn () => $count() === 0)
             ->requiresConfirmation()
             ->modalHeading(fn () => "{$label} on {$rows()}?")
             ->modalDescription(fn () => $choice === 'existing'
@@ -218,7 +263,6 @@ class ReviewImport extends Component implements HasActions, HasSchemas
                 : "This uses the file's value in every field where the record and the file differ and no choice is made yet, on {$rows()}. Nothing is written to records until the import is completed.")
             ->modalSubmitActionLabel($label)
             ->action(function () use ($choice) {
-                abort_if(app(Tenancy::class)->viewingAllOrganizations(), 403);
                 try {
                     $settled = app(ReviewImportRow::class)->chooseAll(auth()->user(), $this->batch(), $choice);
                 } catch (AuthorizationException $e) {
@@ -232,17 +276,103 @@ class ReviewImport extends Component implements HasActions, HasSchemas
             });
     }
 
+    /** Sets one field to one value on every row ticked, after showing how many it changes. */
+    public function setFieldAction(): Action
+    {
+        $rows = fn (int $count) => Number::format($count).' '.Str::plural('row', $count);
+
+        return Action::make('setField')->label('Set a field')->size('sm')
+            ->disabled(fn () => $this->ticked === [])
+            ->modalHeading(fn () => 'Set a field on '.$rows(count($this->ticked)))
+            ->modalDescription('Each row takes the value as if you typed it there, and is checked again. Reset row brings back what the file gave. Nothing is written to records until the import is completed.')
+            ->modalWidth('lg')
+            ->modalSubmitActionLabel('Set the value')
+            ->schema([
+                Select::make('field')->label('Field')->required()->live()->placeholder('Pick a field')->options(fn () => $this->settableFields()),
+                Group::make()->schema(fn (Get $get) => $this->valueField((string) $get('field'))),
+                Text::make(fn (Get $get) => $this->settingChanges((string) $get('field'), blank($get('field')) ? null : $get('values.'.$get('field'))))
+                    ->extraAttributes(['role' => 'status']),
+            ])
+            ->action(function (array $data, Action $action) use ($rows) {
+                set_time_limit(0);
+                $field = $data['field'];
+                try {
+                    $changed = app(ReviewImportRow::class)->editAll(auth()->user(), $this->batch(), $this->ticked, $field, Arr::get($data, "values.{$field}"));
+                } catch (ValidationException $e) {
+                    throw ValidationException::withMessages(["mountedActions.0.data.values.{$field}" => collect($e->errors())->flatten()->all()]);
+                } catch (AuthorizationException|Conflict $e) {
+                    Notification::make()->title($e->getMessage())->danger()->send();
+
+                    return;
+                }
+                if ($changed === 0) {
+                    Notification::make()->title('Every row ticked has this value already')->warning()->send();
+                    $action->halt();
+                }
+                $this->awaiting = null;
+                $this->ticked = [];
+                Notification::make()->title($this->settableFields()[$field].' set on '.$rows($changed))->success()->send();
+                $this->focus('tick-page', true);
+            });
+    }
+
+    /** @return array<string, string> the fields one value can be set for on many rows, by label */
+    private function settableFields(): array
+    {
+        return RecordTypes::settable(auth()->user(), $this->batch()->record_type);
+    }
+
+    /**
+     * The input of the value to set for a field: a list when the field has one to pick from.
+     *
+     * @return list<Select|TextInput>
+     */
+    private function valueField(string $field): array
+    {
+        $label = $this->settableFields()[$field] ?? null;
+        if ($label === null) {
+            return [];
+        }
+        $type = $this->batch()->record_type;
+        $options = RecordTypes::options(auth()->user(), $type, $field);
+
+        return [$options !== null
+            ? Select::make("values.{$field}")->label("Value for {$label}")->required()->live()->placeholder('Pick a value')->options($options)
+            : TextInput::make("values.{$field}")->label("Value for {$label}")->required()->live(debounce: 500)->type(RecordTypes::isDate($type, $field) ? 'date' : 'text')];
+    }
+
+    /** What setting the value changes, in words: how many of the rows ticked, or why none. */
+    private function settingChanges(string $field, ?string $value): string
+    {
+        if ($field === '' || blank($value)) {
+            return 'Pick a field and a value to see how many rows change.';
+        }
+        try {
+            $changed = ReviewImportRow::changedBy($this->batch(), $this->ticked, $field, $value, auth()->user());
+        } catch (ValidationException $e) {
+            return 'No row changes: '.collect($e->errors())->flatten()->first();
+        }
+        $ticked = count($this->ticked);
+
+        return match (true) {
+            $changed === 0 => 'No row changes: every row ticked has this value already.',
+            $changed < $ticked => 'This changes '.Number::format($changed).' of the '.Number::format($ticked).' rows ticked. The rest have this value already.',
+            $ticked === 1 => 'This changes the row ticked.',
+            default => 'This changes all '.Number::format($ticked).' rows ticked.',
+        };
+    }
+
     /** How many rows a choice for all settles, counted once per request. */
     private function awaiting(): int
     {
-        return $this->awaiting ??= app(Tenancy::class)->viewingAllOrganizations() ? 0 : ReviewImportRow::awaitingChoice($this->batch())->count();
+        return $this->awaiting ??= ReviewImportRow::awaitingChoice($this->batch())->count();
     }
 
     /** Discards the import, after confirming: its rows and every edit and decision on them are deleted. */
     public function discardAction(): Action
     {
         return Action::make('discard')->label('Discard import')->color('danger')->outlined()
-            ->visible(fn () => ! app(Tenancy::class)->viewingAllOrganizations() && $this->batch()->state === 'done')
+            ->visible(fn () => $this->batch()->state === 'done')
             ->requiresConfirmation()
             ->modalHeading('Discard this import?')
             ->modalDescription(fn () => ! $this->batch()->wroteRecords()
@@ -250,7 +380,6 @@ class ReviewImport extends Component implements HasActions, HasSchemas
                 : 'This deletes the rows left in the import with the edits and decisions made on them. The rows already applied stay, with the changes they made to records.')
             ->modalSubmitActionLabel('Discard import')
             ->action(function () {
-                abort_if(app(Tenancy::class)->viewingAllOrganizations(), 403);
                 try {
                     app(DiscardImport::class)(auth()->user(), $this->batch());
                 } catch (AuthorizationException|Conflict $e) {
@@ -272,7 +401,6 @@ class ReviewImport extends Component implements HasActions, HasSchemas
     public function exportCsv(): StreamedResponse
     {
         $batch = $this->batch();
-        abort_if(app(Tenancy::class)->viewingAllOrganizations(), 403);
         $type = $batch->record_type;
         $rows = ImportRow::query()->where('import_batch_id', $batch->getKey())->orderBy('row')->get();
         $columns = self::columnsOf($batch, $rows);
@@ -337,7 +465,6 @@ class ReviewImport extends Component implements HasActions, HasSchemas
     private function review(callable $change, string $row): void
     {
         $batch = $this->batch();
-        abort_if(app(Tenancy::class)->viewingAllOrganizations(), 403);
         $found = ImportRow::query()->where('import_batch_id', $batch->getKey())->where('public_id', $row)->first();
         if ($found === null) {
             Notification::make()->title('This import was already completed or discarded.')->danger()->send();
@@ -468,7 +595,7 @@ class ReviewImport extends Component implements HasActions, HasSchemas
      */
     private function sheet(ImportBatch $batch): array
     {
-        $rows = app(Tenancy::class)->viewingAllOrganizations() ? new Collection : ImportRow::query()->where('import_batch_id', $batch->getKey())->orderBy('row')->get();
+        $rows = ImportRow::query()->where('import_batch_id', $batch->getKey())->orderBy('row')->get();
         $tabs = array_fill_keys(array_keys(self::TABS), 0);
         $listed = [];
         foreach ($rows as $row) {
@@ -516,8 +643,11 @@ class ReviewImport extends Component implements HasActions, HasSchemas
     {
         $batch = $this->batch();
         $type = $batch->record_type;
-        $allClients = app(Tenancy::class)->viewingAllOrganizations();
         ['rows' => $rows, 'tabs' => $tabs, 'filtered' => $filtered, 'pages' => $pages, 'visible' => $visible, 'expandable' => $expandable] = $this->sheet($batch);
+        // A row skipped since it was ticked, by anyone, is ticked no more.
+        $this->ticked = array_values(array_intersect($this->ticked, self::tickable($rows)));
+        $onPage = self::tickable($visible);
+        $this->pageTicked = $onPage !== [] && array_diff($onPage, $this->ticked) === [];
         $byLine = $rows->keyBy('row')->all();
         $typeKeys = RecordTypes::get($type)['keys'];
         $keys = $batch->match_on === null ? $typeKeys : [$batch->match_on];
@@ -529,29 +659,34 @@ class ReviewImport extends Component implements HasActions, HasSchemas
         $ids = $opened->flatMap(fn (ImportRow $row) => [$row->record_id, ...$row->candidates ?? []])->filter()->unique()->values()->all();
         $records = $ids === [] ? [] : RecordWriters::MODELS[$type]::query()->whereKey($ids)->get()->keyBy(fn (Model $record) => $record->getKey())->all();
         $checkboxes = RecordTypes::checkboxes($type);
+        $employees = EmployeeCells::of($type, auth()->user());
         $matchKeys = array_values(array_unique([...$typeKeys, ...$keys]));
 
         return view('livewire.imports.review-import', [
             'batch' => $batch,
             'awaiting' => $this->awaiting(),
-            'allClients' => $allClients,
             'records' => RecordTypes::noun($type, true),
             'tabs' => $tabs,
             'total' => $filtered->count(),
             'pages' => $pages,
             'visible' => $visible,
             'expandable' => $expandable,
+            'onPage' => $onPage,
+            'tickable' => count(self::tickable($filtered)),
+            'tickedElsewhere' => count(array_diff($this->ticked, $onPage)),
             'allOpen' => $expandable !== [] && array_diff($expandable, $this->open) === [],
             'columns' => $columns,
             'labelsOf' => fn (array $list) => Arr::join(array_map(fn (string $field) => $fields[$field] ?? $field, $list), ', ', ' and '),
             'standing' => fn (ImportRow $row) => self::standing($row),
             'sameName' => fn (ImportRow $row) => self::sameName($row, $byLine, $typeKeys),
-            'shown' => fn (string $field, ?string $value) => RecordTypes::shown($type, $field, $value, $checkboxes),
+            'shown' => fn (string $field, ?string $value) => $employees->name($field, $value) ?? RecordTypes::shown($type, $field, $value, $checkboxes),
+            'unmatched' => fn (ImportRow $row) => $employees->unmatched($row->effective()),
+            'employeeNamed' => fn (string $field, ?string $value) => $employees->name($field, $value),
             'secret' => fn (string $field) => RecordTypes::isSecret($type, $field),
             'effective' => fn (ImportRow $row) => RecordTypes::open($type, $row->effective()),
             'current' => fn (?Model $record, string $field) => $record === null ? null : RecordTypes::current($type, $record, $field, $checkboxes),
-            'same' => fn (string $field, string $current, string $imported) => RecordTypes::same($type, $field, $current, $imported),
-            'canCopy' => fn (string $field, string $current) => RecordTypes::copyable($type, $field, $current),
+            'same' => fn (string $field, string $current, string $imported) => $employees->keeps($field, $current, $imported) || RecordTypes::same($type, $field, $current, $imported),
+            'canCopy' => fn (string $field, string $current) => $employees->cell($field, $current) !== null && RecordTypes::copyable($type, $field, $current),
             'matchedOn' => fn (ImportRow $row, Model $record) => self::matchedOn($type, $row, $record, $matchKeys, $checkboxes),
             'recordOf' => fn (?int $id) => $id === null ? null : ($records[$id] ?? null),
             // The records listed to pick from, by their place among the row's matches: several, or the ones a row created as new set aside.

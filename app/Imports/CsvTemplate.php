@@ -68,8 +68,8 @@ final class CsvTemplate
             ['name' => 'Example Rack B', 'type' => 'Enclosed cabinet', 'height_u' => '24', 'numbering' => 'Bottom'],
         ],
         'circuits' => [
-            ['circuit_id' => 'EXAMPLE-CKT-0001', 'vendor' => 'Example Telecom', 'kind' => 'Internet', 'status' => 'Active', 'speed' => '1 Gbps', 'monthly_cost' => '250.00'],
-            ['circuit_id' => 'EXAMPLE-CKT-0002', 'vendor' => 'Example Telecom', 'kind' => 'Point to point', 'status' => 'Planned', 'speed' => '500 Mbps'],
+            ['circuit_id' => 'EXAMPLE-CKT-0001', 'vendor' => 'Example Telecom', 'kind' => 'Internet', 'status' => 'Active', 'speed' => '1 Gbps', 'a_location' => 'Example Head Office', 'internet_service' => 'Dedicated (DIA)', 'owned' => 'No', 'monthly_cost' => '250.00'],
+            ['circuit_id' => 'EXAMPLE-CKT-0002', 'kind' => 'Point to point', 'status' => 'Planned', 'speed' => '500 Mbps', 'a_location' => 'Example Head Office', 'z_location' => 'Example Warehouse', 'owned' => 'Yes', 'planned_install_on' => '2027-03-01'],
         ],
         'connections' => [
             ['a_equipment' => 'Example Switch 01', 'a_port' => 'Gi1/0/1', 'z_equipment' => 'Example Server 01', 'z_port' => 'eth0', 'cable_type' => 'Cat6', 'cable_color' => 'Blue', 'cable_length' => '2', 'cable_length_unit' => 'm', 'cable_label' => 'EX-001'],

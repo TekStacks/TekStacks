@@ -8,6 +8,7 @@ use App\Features\Feature;
 use App\Jobs\SyncSourceConnection;
 use App\Models\Organization;
 use App\Models\SourceConnection;
+use App\Tenancy\Tenancy;
 use App\Writes\Authorize;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -15,9 +16,9 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Adds, renames and deletes a company's connections to outside sources, and turns their auto-apply on or off. A name is
+ * Adds, renames and deletes a company's connections to outside sources, gives one saved without a client its client, and turns their auto-apply on or off. A name is
  * unique among one source's connections, every credential the source names is required (one with fixed choices must be
- * one of them), and the client a connection is tied to, if any, is one of the company's. Each needs sources.manage and
+ * one of them), and in a company that manages clients a connection belongs to one of them. Each needs sources.manage and
  * is logged on the connection, without its credentials. Adding one also needs the plan's outside sources, and the
  * feature the source's records need if it names one; renaming and deleting do not. A source with an adapter has the credentials tested before the connection is added, and one the
  * provider refuses is not added.
@@ -28,7 +29,7 @@ final class SourceConnections
 
     /**
      * @param  array<string, mixed>  $credentials  a value for each credential the source names; any other key is dropped
-     * @param  string|null  $client  the public id of the client its records land in, or null to pick one on each record
+     * @param  string|null  $client  the public id of the client its records land in, needed in a company that manages clients
      *
      * @throws ValidationException when the source needs no connection, the name, a credential or the client is refused, or
      *                             the provider refuses the credentials or cannot be reached to test them
@@ -49,8 +50,11 @@ final class SourceConnections
             ...array_map(fn () => ['required', 'string', 'max:4000'], $found->credentials),
             ...array_map(fn (array $choices) => ['required', 'string', Rule::in(array_keys($choices))], array_intersect_key($found->choices, $found->credentials)),
         ], [], $found->credentials)->validate();
-        $organization = $client === null ? null : (Organization::query()->where('public_id', $client)->first()
-            ?? throw ValidationException::withMessages(['client' => 'Choose one of your clients.']));
+        $organization = match (true) {
+            filled($client) => self::client($client),
+            app(Tenancy::class)->tenant()->managesClients() => throw ValidationException::withMessages(['client' => 'Pick the client its records land in.']),
+            default => null,
+        };
         if ($found->adapter !== null) {
             $this->test($found, $credentials);
         }
@@ -60,6 +64,37 @@ final class SourceConnections
         $connection->save();
 
         return $connection;
+    }
+
+    /**
+     * Gives a connection saved without a client the one its records land in, for good, and moves the updates it left
+     * waiting there, still waiting.
+     *
+     * @param  string  $client  the client's public id
+     *
+     * @throws ValidationException when the connection needs no client, or it is not one of the company's
+     */
+    public function pickClient(?Actor $actor, SourceConnection $connection, string $client): void
+    {
+        Authorize::to($actor, 'sources.manage');
+        $organization = self::client($client);
+
+        DB::transaction(function () use ($connection, $organization) {
+            $locked = SourceConnection::query()->whereKey($connection->getKey())->lockForUpdate()->firstOrFail();
+            if (! $locked->needsClient()) {
+                throw ValidationException::withMessages(['client' => $locked->organization === null ? 'Your company does not manage clients.'
+                    : "{$locked->name} already belongs to {$locked->organization->name}. Add another connection for another client."]);
+            }
+            $locked->forceFill(['organization_id' => $organization->getKey()])->save();
+            app(MoveWaitingUpdates::class)($locked, $organization);
+        });
+    }
+
+    /** @throws ValidationException when it is not one of the company's clients */
+    private static function client(string $publicId): Organization
+    {
+        return Organization::query()->where('public_id', $publicId)->first()
+            ?? throw ValidationException::withMessages(['client' => 'Choose one of your clients.']);
     }
 
     /** @throws ValidationException when the name is empty, too long or another connection of the source has it */
@@ -85,7 +120,7 @@ final class SourceConnections
      * Queues a sync of the connection, logged, and marks it as syncing until the sync ends. Needs the plan's outside
      * sources too, and the feature the source's records need if it names one.
      *
-     * @throws ValidationException when its source has no adapter, or a sync of it is already queued or running
+     * @throws ValidationException when its source has no adapter, it has no client yet, or a sync of it is already queued or running
      */
     public function syncNow(?Actor $actor, SourceConnection $connection): void
     {
@@ -95,6 +130,9 @@ final class SourceConnections
             throw ValidationException::withMessages(['connection' => "{$connection->name} is sent its records and cannot be synced from here."]);
         }
         Authorize::to($actor, 'sources.manage', $source->feature);
+        if ($connection->needsClient()) {
+            throw ValidationException::withMessages(['connection' => $connection->needsClientReason()]);
+        }
         // Claims the connection in one statement, so a second press while a sync is queued or running is refused.
         $claimed = SourceConnection::query()->whereKey($connection->getKey())
             ->where(fn ($query) => $query->whereNull('sync_started_at')->orWhere('sync_started_at', '<=', now()->subMinutes(SourceConnection::SYNC_TIMEOUT_MINUTES)))

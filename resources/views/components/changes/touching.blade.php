@@ -9,7 +9,7 @@
 @endphp
 @if ($changes->isNotEmpty())
     <section {{ $attributes->merge(['class' => 'rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800']) }}>
-        <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Changes</h2>
+        <x-heading :level="2" title="Changes" flush />
         <ul class="mt-3 space-y-2 text-sm">
             @foreach ($changes as $change)
                 <li class="flex flex-wrap items-baseline justify-between gap-2">

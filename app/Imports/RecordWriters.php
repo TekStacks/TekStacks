@@ -8,6 +8,7 @@ use App\Assets\CustomFields;
 use App\Assets\DeleteAsset;
 use App\Assets\DisposalMethod;
 use App\Assets\DisposeAsset;
+use App\Assets\FieldKind;
 use App\Assets\SaveAsset;
 use App\Assets\TagSeries;
 use App\Assets\WarrantyContracts;
@@ -21,9 +22,11 @@ use App\Changes\SaveChange;
 use App\Checklists\Checklists;
 use App\Checklists\ChecklistTemplates;
 use App\Docs\Attachments;
-use App\Docs\Folders;
+use App\Docs\FoldersToSpaces;
 use App\Docs\SavePage;
+use App\Docs\Spaces;
 use App\Files\FileName;
+use App\Files\RecordFiles;
 use App\Files\RecordPhotos;
 use App\Files\SaveFile;
 use App\Labels\LabelTemplates;
@@ -50,8 +53,8 @@ use App\Models\Connection;
 use App\Models\Contact;
 use App\Models\Department;
 use App\Models\DeviceModel;
-use App\Models\DocFolder;
 use App\Models\DocPage;
+use App\Models\DocSpace;
 use App\Models\Employee;
 use App\Models\File;
 use App\Models\FileVersion;
@@ -68,6 +71,7 @@ use App\Models\Organization;
 use App\Models\Port;
 use App\Models\PowerCircuit;
 use App\Models\PowerFeed;
+use App\Models\PrivateNetwork;
 use App\Models\PublishedService;
 use App\Models\Rack;
 use App\Models\RackItem;
@@ -88,6 +92,7 @@ use App\Network\CircuitMaps;
 use App\Network\Circuits;
 use App\Network\Ports;
 use App\Network\Power;
+use App\Network\PrivateNetworks;
 use App\Network\PublishedServices;
 use App\Network\RackPlacement;
 use App\Network\Racks;
@@ -110,6 +115,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 final class RecordWriters
@@ -120,15 +126,18 @@ final class RecordWriters
         'asset_tag_series' => AssetTagSeries::class, 'asset_types' => AssetType::class, 'changes' => Change::class, 'checklists' => Checklist::class,
         'checklist_items' => ChecklistItem::class, 'checklist_templates' => ChecklistTemplate::class, 'circuits' => Circuit::class, 'clusters' => Cluster::class,
         'connections' => Connection::class, 'contacts' => Contact::class, 'departments' => Department::class, 'device_models' => DeviceModel::class,
-        'doc_folders' => DocFolder::class, 'doc_pages' => DocPage::class, 'employees' => Employee::class, 'files' => File::class,
+        'doc_pages' => DocPage::class, 'doc_spaces' => DocSpace::class, 'employees' => Employee::class, 'files' => File::class,
         'file_versions' => FileVersion::class, 'ip_addresses' => IpAddress::class, 'ip_ranges' => IpRange::class, 'label_templates' => LabelTemplate::class,
         'lags' => Lag::class, 'licenses' => License::class, 'license_seats' => LicenseSeat::class, 'links' => Link::class, 'locations' => Location::class,
         'manufacturers' => Manufacturer::class, 'organizations' => Organization::class, 'ports' => Port::class, 'power_circuits' => PowerCircuit::class,
-        'power_feeds' => PowerFeed::class, 'published_services' => PublishedService::class, 'racks' => Rack::class, 'rack_items' => RackItem::class,
+        'power_feeds' => PowerFeed::class, 'private_networks' => PrivateNetwork::class, 'published_services' => PublishedService::class, 'racks' => Rack::class, 'rack_items' => RackItem::class,
         'rooms' => Room::class, 'services' => Service::class, 'software' => Software::class, 'subnets' => Subnet::class, 'tasks' => Task::class,
         'users' => User::class, 'vendors' => Vendor::class, 'vendor_contacts' => VendorContact::class, 'virtual_machines' => VirtualMachine::class,
         'vlans' => Vlan::class, 'warranty_contracts' => WarrantyContract::class,
     ];
+
+    /** @var list<class-string<Model>> records that take files of any type; a file linked to any other record is its photo */
+    private const WITH_FILES = [Circuit::class];
 
     private const VIEWER = 'Viewer';
 
@@ -136,6 +145,12 @@ final class RecordWriters
 
     /** @var array<string, string> a custom field's key in the file, and the key the new company gave it */
     private array $fieldKeys = [];
+
+    /** @var array<string, true> the keys, in the new company, of the Employee fields the file gave */
+    private array $employeeFields = [];
+
+    /** The key of the Employee field an earlier version's branch managers go in, once a location is written with one. */
+    private ?string $managerField = null;
 
     private bool $organizationTaken = false;
 
@@ -152,6 +167,21 @@ final class RecordWriters
 
     /** @var array<string, array<string, list<string>>> each VLAN's and subnet's locations, by the file's public ids */
     private array $placed = [];
+
+    /** @var array<string, DocPage> the home page each written space was made with, by the public id the file gives it */
+    private array $homePages = [];
+
+    /** @var array<int, DocSpace> written spaces that are archived in the file, by key */
+    private array $archivedSpaces = [];
+
+    /** Whether the file is from before documentation spaces, so its folders become them. */
+    private bool $foldersBecomeSpaces = false;
+
+    /** @var list<object{id: int, parent_id: ?int, organization_id: int, name: string, updated_at: Carbon}> the file's folders, which no table holds */
+    private array $folders = [];
+
+    /** @var array<int, int> the folder the file has each written page in, by page key */
+    private array $folderOf = [];
 
     /** The person behind the writes, for what records a user by name; null when a company API token or the system writes. */
     private readonly ?User $person;
@@ -206,6 +236,32 @@ final class RecordWriters
         return $ids === [] ? throw new RowLeftOut('None of its locations is imported.') : ['location_ids' => $ids];
     }
 
+    /** For a file with no documentation spaces: its pages are written in none, until finishSpaces() makes spaces of its folders. */
+    public function makeSpacesOfFolders(): void
+    {
+        $this->foldersBecomeSpaces = true;
+    }
+
+    /**
+     * Once every page is written: archives the spaces the file has as archived, so each page archived with one is
+     * restored with it, or makes the spaces of a file that has none.
+     */
+    public function finishSpaces(): void
+    {
+        if ($this->foldersBecomeSpaces) {
+            app(FoldersToSpaces::class)(collect($this->folders)->sortBy(fn (object $folder) => Str::lower(Str::ascii($folder->name)))->values(), $this->folderOf);
+        }
+        foreach ($this->archivedSpaces as $space) {
+            app(Spaces::class)->archive($this->admin, $space);
+        }
+    }
+
+    /** Whether a record of the polymorphic type takes files of any type, rather than photos. */
+    public static function takesAnyFile(string $type): bool
+    {
+        return in_array(Relation::getMorphedModel($type) ?? $type, self::WITH_FILES, true);
+    }
+
     /** @param  Closure(UploadedFile): Model  $store */
     private function stored(string $table, string $publicId, string $name, Closure $store): Model
     {
@@ -228,10 +284,11 @@ final class RecordWriters
 
     /**
      * raw columns reach the writer as the file has them, so use them only to look up a record this import wrote. A
-     * table naming a parents column gets each row after the row it names there. `change` writes an applied incoming update's
-     * values to an existing record, and `delete` removes a record an undone import created.
+     * table naming a parents column gets each row after the row it names there. `add` and
+     * `change` write an applied incoming update's values to a new and an existing record in place of `write` and
+     * `update`, `restore` puts back the values an undone import changed, and `delete` removes a record it created.
      *
-     * @return array{columns: list<string>, write: Closure(array<string, mixed>, string): ?Model, update?: Closure(Model, array<string, mixed>): void, change?: Closure(Model, array<string, mixed>): mixed, delete?: Closure(Model): void, after?: list<string>, raw?: list<string>, parents?: string}|null
+     * @return array{columns: list<string>, write: Closure(array<string, mixed>, string): ?Model, update?: Closure(Model, array<string, mixed>): void, add?: Closure(array<string, mixed>, string): Model, change?: Closure(Model, array<string, mixed>): mixed, restore?: Closure(Model, array<string, mixed>): mixed, delete?: Closure(Model): void, after?: list<string>, raw?: list<string>, parents?: string}|null
      */
     public function for(string $table): ?array
     {
@@ -275,7 +332,27 @@ final class RecordWriters
             }
         }
 
-        return $mapped ?: null;
+        return $this->linkEmployees($mapped) ?: null;
+    }
+
+    /**
+     * The values with each Employee field naming the employee this import wrote for the one the file names. A value that
+     * names nobody in the file is left out and reported.
+     *
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    private function linkEmployees(array $values): array
+    {
+        foreach (array_intersect_key($values, $this->employeeFields) as $key => $value) {
+            $values[$key] = $this->publicIdOf('employees', is_string($value) ? $this->links->id('employees', $value) : null);
+            if ($values[$key] === null) {
+                unset($values[$key]);
+                $this->report->empty('locations', 'custom');
+            }
+        }
+
+        return $values;
     }
 
     private function publicIdOf(string $table, ?int $id): ?string
@@ -373,15 +450,25 @@ final class RecordWriters
 
     private function writeLocations(): array
     {
-        $fields = ['name', 'address_line1', 'address_line2', 'city', 'region', 'postal_code', 'country', 'manager_employee_id', 'notes'];
+        $fields = ['name', 'address_line1', 'address_line2', 'city', 'region', 'postal_code', 'country', 'notes'];
 
-        return ['columns' => [...$fields, 'phones', 'custom', 'archived_at', 'image_file_id', 'image_focus_x', 'image_focus_y', 'latitude', 'longitude', 'coordinates_by_hand'],
-            'raw' => ['image_file_id', 'image_focus_x', 'image_focus_y'],
+        // manager_employee_id is the branch manager an export from an earlier version gives a location.
+        return ['columns' => [...$fields, 'manager_employee_id', 'phones', 'custom', 'archived_at', 'image_file_id', 'image_focus_x', 'image_focus_y', 'latitude', 'longitude', 'coordinates_by_hand'],
+            'raw' => ['image_file_id', 'image_focus_x', 'image_focus_y'], 'after' => ['asset_fields', 'employees'],
             'write' => function (array $v) use ($fields) {
                 $lists = app(OrganizationLists::class);
                 // Every pin comes with the location, entered by hand or looked up as it was, so nothing is looked up again.
                 $byHand = filter_var($v['coordinates_by_hand'] ?? false, FILTER_VALIDATE_BOOLEAN);
-                $location = $lists->saveLocation($this->admin, null, [...self::pick($v, [...$fields, 'latitude', 'longitude']), 'phones' => self::json($v, 'phones'), 'custom' => $this->custom($v)], $byHand);
+                $custom = $this->custom($v);
+                $manager = $this->publicIdOf('employees', $v['manager_employee_id'] ?? null);
+                if ($manager !== null) {
+                    $managerField = $this->managerField ?? $this->addManagerField();
+                    $custom[$managerField] = $manager;
+                }
+                $location = $lists->saveLocation($this->admin, null, [...self::pick($v, [...$fields, 'latitude', 'longitude']), 'phones' => self::json($v, 'phones'), 'custom' => $custom], $byHand,
+                    mayBeEmpty: array_keys($this->employeeFields));
+                // Kept only now: a refused location takes the field added for it back with it.
+                $this->managerField = $managerField ?? $this->managerField;
                 if (filled($v['image_file_id'] ?? null)) {
                     $this->locationImages[] = [$location, (string) $v['image_file_id'], $v['image_focus_x'] ?? null, $v['image_focus_y'] ?? null];
                 }
@@ -393,6 +480,13 @@ final class RecordWriters
             },
             'update' => fn (Location $location, array $v) => app(OrganizationLists::class)->saveLocation($this->admin, $location, $v),
             'delete' => fn (Location $location) => app(OrganizationLists::class)->delete($this->admin, $location)];
+    }
+
+    /** Adds the Employee field an earlier version's branch managers go in, and returns its key. */
+    private function addManagerField(): string
+    {
+        return app(CustomFields::class)->save($this->admin, null, ['label' => CustomFields::freeLabel('location', 'Branch manager'),
+            'kind' => FieldKind::Employee->value, 'applies_to' => 'location'])->key;
     }
 
     /**
@@ -504,6 +598,9 @@ final class RecordWriters
                 $field = app(CustomFields::class)->save($this->admin, null, [...self::pick($v, ['applies_to', 'label', 'help', 'kind', 'required']),
                     'options' => self::json($v, 'options'), 'asset_type_ids' => array_filter([$v['asset_type_id'] ?? null])]);
                 $this->fieldKeys[$v['key'] ?? ''] = $field->key;
+                if ($field->kind === FieldKind::Employee) {
+                    $this->employeeFields[$field->key] = true;
+                }
                 if (filled($v['archived_at'] ?? null)) {
                     app(CustomFields::class)->archive($this->admin, $field);
                 }
@@ -931,10 +1028,24 @@ final class RecordWriters
         }];
     }
 
+    /** The folders of a file from before documentation spaces, kept until finishSpaces() makes spaces of them. */
     private function writeDocFolders(): array
     {
-        return ['columns' => ['name', 'parent_id'], 'parents' => 'parent_id', 'write' => fn (array $v) => app(Folders::class)->create($this->admin, (string) ($v['name'] ?? ''), self::find(DocFolder::class, $v['parent_id'] ?? null)),
-            'update' => fn (DocFolder $folder, array $v) => app(Folders::class)->move($this->admin, $folder, self::find(DocFolder::class, $v['parent_id']))];
+        return ['columns' => ['name', 'parent_id'], 'parents' => 'parent_id', 'write' => function (array $v, string $publicId) {
+            SavePage::authorize($this->admin);
+            $name = trim((string) ($v['name'] ?? ''));
+            if ($name === '') {
+                throw new CellRefused('Name the folder.');
+            }
+            if (mb_strlen($name) > 255) {
+                throw new CellRefused('Folder names are up to 255 characters.');
+            }
+            $id = count($this->folders) + 1;
+            $this->folders[] = (object) ['id' => $id, 'parent_id' => $v['parent_id'] ?? null, 'organization_id' => app(Tenancy::class)->organization()->getKey(), 'name' => $name, 'updated_at' => now()];
+            $this->links->set('doc_folders', $publicId, $id);
+
+            return null;
+        }];
     }
 
     private function writeDocAttachments(): array
@@ -946,13 +1057,44 @@ final class RecordWriters
         }];
     }
 
+    private function writeDocSpaces(): array
+    {
+        return ['columns' => ['name', 'description', 'home_page_id', 'sort', 'archived_at'], 'raw' => ['home_page_id'], 'write' => function (array $v) {
+            $space = app(Spaces::class)->create($this->admin, (string) ($v['name'] ?? ''), $v['description'] ?? null, $this->person, sort: isset($v['sort']) ? (int) $v['sort'] : null);
+            if (filled($v['home_page_id'] ?? null)) {
+                $this->homePages[$v['home_page_id']] = $space->homePage;
+            }
+            if (filled($v['archived_at'] ?? null)) {
+                $this->archivedSpaces[$space->getKey()] = $space;
+            }
+
+            return $space;
+        }];
+    }
+
+    private function writeDocSpaceStars(): array
+    {
+        return ['columns' => ['doc_space_id', 'user_id'], 'write' => function (array $v) {
+            app(Spaces::class)->star(User::findOrFail($v['user_id']), self::find(DocSpace::class, $v['doc_space_id']));
+
+            return null;
+        }];
+    }
+
     private function writeDocPages(): array
     {
-        return ['columns' => ['title', 'body', 'parent_id', 'folder_id', 'pinned', 'sort', 'archived_at'], 'parents' => 'parent_id', 'after' => ['doc_folders', 'doc_attachments'], 'write' => function (array $v) {
-            $page = app(SavePage::class)($this->admin, new DocPage, (string) ($v['title'] ?? ''), $this->attachmentLinks($v['body'] ?? null),
+        return ['columns' => ['title', 'body', 'space_id', 'parent_id', 'folder_id', 'pinned', 'sort', 'position', 'archived_at', 'archived_with_space'], 'parents' => 'parent_id', 'after' => ['doc_folders', 'doc_attachments'], 'write' => function (array $v, string $publicId) {
+            $home = $this->homePages[$publicId] ?? null;
+            $page = app(SavePage::class)($this->admin, $home ?? new DocPage, (string) ($v['title'] ?? ''), $this->attachmentLinks($v['body'] ?? null),
                 self::find(DocPage::class, $v['parent_id'] ?? null), $this->person,
-                isset($v['sort']) ? (int) $v['sort'] : null, folder: self::find(DocFolder::class, $v['folder_id'] ?? null), pinned: (bool) ($v['pinned'] ?? false));
-            if (filled($v['archived_at'] ?? null)) {
+                isset($v['sort']) ? (int) $v['sort'] : null, pinned: (bool) ($v['pinned'] ?? false),
+                space: $this->foldersBecomeSpaces ? false : self::find(DocSpace::class, $v['space_id'] ?? null),
+                position: $home === null && isset($v['position']) ? (int) $v['position'] : null);
+            if (isset($v['folder_id'])) {
+                $this->folderOf[$page->getKey()] = $v['folder_id'];
+            }
+            $withSpace = ($v['archived_with_space'] ?? false) && isset($this->archivedSpaces[$page->space_id]);
+            if (filled($v['archived_at'] ?? null) && ! $withSpace) {
                 app(SavePage::class)->archive($this->admin, $page);
             }
 
@@ -990,7 +1132,7 @@ final class RecordWriters
                 throw new CellRefused('subject_id names no record in this export.');
             }
             try {
-                app(RecordPhotos::class)->attach($this->admin, $subject, self::find(File::class, $v['file_id']));
+                app(self::takesAnyFile($subject->getMorphClass()) ? RecordFiles::class : RecordPhotos::class)->attach($this->admin, $subject, self::find(File::class, $v['file_id']));
             } catch (ValidationException $e) {
                 throw new RowLeftOut(collect($e->errors())->flatten()->first() ?? 'The file could not be linked.');
             }
@@ -1074,13 +1216,21 @@ final class RecordWriters
             'delete' => fn (IpAddress $ip) => app(Subnets::class)->deleteAddress($this->admin, $ip)];
     }
 
+    private function writePrivateNetworks(): array
+    {
+        return ['columns' => ['name', 'kind', 'notes'], 'write' => fn (array $v) => app(PrivateNetworks::class)->add($this->admin, $v)];
+    }
+
     private function writeCircuits(): array
     {
-        return ['columns' => ['vendor_id', 'circuit_id', 'secondary_circuit_id', 'kind', 'speed', 'line_number', 'imei', 'sim_iccid', 'status', 'a_location_id',
-            'a_asset_id', 'z_location_id', 'z_asset_id', 'subnet_id', 'upstream_circuit_id', 'support_phone', 'account_number', 'billing_account_number',
-            'internal_account_number', 'monthly_cost', 'installed_on', 'notes'],
-            'write' => fn (array $v) => app(Circuits::class)->add($this->admin, $v),
-            'update' => fn (Circuit $circuit, array $v) => app(Circuits::class)->save($this->admin, $circuit, $v),
+        return ['columns' => ['vendor_id', 'owned', 'circuit_id', 'secondary_circuit_id', 'kind', 'internet_service', 'speed', 'line_number', 'imei', 'sim_iccid', 'status',
+            'a_location_id', 'a_asset_id', 'z_location_id', 'z_asset_id', 'private_network_id', 'subnet_id', 'upstream_circuit_id', 'replaces_circuit_id', 'support_phone',
+            'account_number', 'billing_account_number', 'internal_account_number', 'monthly_cost', 'planned_install_on', 'installed_on', 'disconnected_on', 'notes'],
+            'write' => fn (array $v) => app(Circuits::class)->add($this->admin, $v, asRecorded: true),
+            'update' => fn (Circuit $circuit, array $v) => app(Circuits::class)->save($this->admin, $circuit, $v, asRecorded: true),
+            'add' => fn (array $v) => app(Circuits::class)->add($this->admin, $v),
+            'change' => fn (Circuit $circuit, array $v) => app(Circuits::class)->save($this->admin, $circuit, $v),
+            'restore' => fn (Circuit $circuit, array $v) => app(Circuits::class)->save($this->admin, $circuit, $v, asRecorded: true),
             'delete' => fn (Circuit $circuit) => app(Circuits::class)->delete($this->admin, $circuit)];
     }
 
@@ -1212,12 +1362,13 @@ final class RecordWriters
 
     private function writeCircuitMaps(): array
     {
-        return ['columns' => ['positions'], 'after' => ['locations'], 'write' => function (array $v) {
+        return ['columns' => ['positions'], 'after' => ['locations', 'private_networks'], 'write' => function (array $v) {
             $positions = [];
             foreach (self::json($v, 'positions') ?? [] as $key => $position) {
-                $location = $this->links->id('locations', (string) $key);
-                if ($location !== null) {
-                    $positions[$this->publicIdOf('locations', $location)] = $position;
+                $node = $key === CircuitMaps::INTERNET ? $key : $this->publicIdOf('locations', $this->links->id('locations', (string) $key))
+                    ?? $this->publicIdOf('private_networks', $this->links->id('private_networks', (string) $key));
+                if ($node !== null) {
+                    $positions[$node] = $position;
                 }
             }
             if ($positions !== []) {

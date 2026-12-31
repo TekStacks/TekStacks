@@ -19,6 +19,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Tables\Columns\IconColumn;
@@ -47,22 +48,35 @@ class CustomFieldIndex extends Component implements HasActions, HasSchemas, HasT
         return app(CustomFieldTargets::class)->offered(app(Tenancy::class)->tenant(), $field?->applies_to);
     }
 
+    /** The kind picked in the form, or null before one is. */
+    private static function kind(Get $get): ?FieldKind
+    {
+        $kind = $get('kind');
+
+        return $kind instanceof FieldKind ? $kind : FieldKind::tryFrom((string) $kind);
+    }
+
     /** @return list<\Filament\Schemas\Components\Component> */
     private static function fields(?AssetField $field = null): array
     {
+        $kindFixed = $field === null ? null : CustomFields::kindFixed($field);
+        $whose = app(Tenancy::class)->tenant()->managesClients() ? 'the client\'s' : 'your';
+
         return [
             TextInput::make('label')->required()->maxLength(100)->placeholder('Department, BitLocker key ID, cost center'),
             Select::make('applies_to')->label('Applies to')->options(fn () => self::appliesTo($field))->default('equipment')->required()->selectablePlaceholder(false)->live()
                 ->disabled($field !== null)->dehydrated($field === null)
+                ->afterStateUpdated(fn (Get $get, Set $set, ?string $state) => self::kind($get)?->allowedOn((string) $state) === false && $set('kind', null))
                 ->helperText($field ? 'Fixed once created.' : 'Equipment, vendors, locations or virtual machines.'),
             TextInput::make('help')->label('Help text')->maxLength(255)->placeholder('Where to find it, or what format to use')
                 ->helperText('Shown under the field on the form.'),
             Select::make('kind')->label('Kind of value')->required()->live()
-                ->options(collect(FieldKind::cases())->mapWithKeys(fn (FieldKind $k) => [$k->value => $k->label()]))
-                ->disabled($field !== null)->dehydrated($field === null)
-                ->helperText($field ? 'Fixed once created, so stored values keep their meaning.' : null),
+                ->options(fn (Get $get) => collect(FieldKind::cases())->filter(fn (FieldKind $k) => $k->allowedOn((string) $get('applies_to')))
+                    ->mapWithKeys(fn (FieldKind $k) => [$k->value => $k->label()]))
+                ->disabled($kindFixed !== null)->dehydrated($kindFixed === null)
+                ->helperText($field ? $kindFixed ?? 'Can change until a record has a value for this field.' : "Locations can also have an Employee field, which names one of {$whose} employees."),
             TagsInput::make('options')->label('Choices')->required()
-                ->visible(fn (Get $get) => ($get('kind') instanceof FieldKind ? $get('kind')->value : $get('kind')) === FieldKind::Select->value),
+                ->visible(fn (Get $get) => self::kind($get) === FieldKind::Select),
             Select::make('asset_type_ids')->label('Equipment types')->multiple()->placeholder('Every type')
                 ->helperText('Leave empty for every type.')
                 ->visible(fn (Get $get) => ($get('applies_to') ?? 'equipment') === 'equipment')

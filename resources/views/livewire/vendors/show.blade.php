@@ -18,7 +18,7 @@
 
     <div class="grid gap-6 lg:grid-cols-3">
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Where</h2>
+            <x-heading :level="2" title="Where" flush />
             <dl class="mt-3 space-y-3 text-sm">
                 <div><dt class="text-xs text-gray-500">Address</dt><dd class="whitespace-pre-line text-gray-800 dark:text-gray-100">{{ $vendor->address ?? 'Not recorded' }}</dd></div>
                 @if ($vendor->website)<div><dt class="text-xs text-gray-500">Website</dt><dd><a href="{{ $vendor->website }}" target="_blank" rel="noopener noreferrer" class="break-all text-blue-600 hover:underline dark:text-blue-400">{{ $vendor->website }}</a></dd></div>@endif
@@ -27,14 +27,14 @@
         </section>
 
     <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800 lg:col-span-2">
-        <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Contacts</h2>
+        <x-heading :level="2" title="Contacts" flush />
         @if ($contacts->isEmpty())
             <p class="mt-3 text-sm text-gray-500">None recorded yet. Edit the vendor to add their support line, account rep and billing contact.</p>
         @else
             <div class="mt-3 grid gap-x-6 gap-y-5 sm:grid-cols-2">
                 @foreach ($contacts as $type => $group)
                     <div>
-                        <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">{{ $type }}</h3>
+                        <x-heading :level="3" :title="$type" flush />
                         <ul class="mt-2 space-y-3">
                             @foreach ($group as $contact)
                                 <li class="text-sm" wire:key="vendor-contact-{{ $contact->public_id }}">
@@ -58,7 +58,7 @@
 
     @if (filled($vendor->notes) || $custom !== [])
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Notes and details</h2>
+            <x-heading :level="2" title="Notes and details" flush />
             @if ($custom !== [])
                 <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
                     @foreach ($custom as $row)
@@ -76,7 +76,7 @@
         <div class="grid gap-6 lg:grid-cols-2">
             @foreach ($lists as $title => $items)
                 <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                    <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">{{ $title }}</h2>
+                    <x-heading :level="2" :title="$title" flush />
                     <ul class="mt-3 divide-y divide-gray-100 text-sm dark:divide-gray-700/60">
                         @foreach ($items as $item)
                             <li class="flex flex-wrap items-baseline justify-between gap-2 py-2">

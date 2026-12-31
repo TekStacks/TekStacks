@@ -16,8 +16,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * The one way an upload link is asked for: a person's AI assistant has written pages with `![text](image:N)`
  * placeholders and wants a link the person opens, signed in, to upload the document whose images fill them. Needs what
- * writing a page needs (docs.manage and the plan's Documentation). Every refusal is on `pages`, in words an assistant
- * can act on. The link is returned once, here, and never again: the row keeps only the hash of its secret.
+ * writing a page needs (docs.manage and the plan's Documentation), in the client the pages belong to. A refusal of the
+ * pages named is on `pages`, in words an assistant can act on. The link is returned once, here, and never again: the row keeps only the hash of its secret.
  */
 class RequestDocumentUpload
 {
@@ -31,6 +31,7 @@ class RequestDocumentUpload
     {
         SavePage::authorize($actor);
         $found = $this->pages($pages);
+        SavePage::authorize($actor, ...$found);
 
         $secret = Str::random(40);
 

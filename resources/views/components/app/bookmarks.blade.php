@@ -1,16 +1,12 @@
 @php
-    $tenancy = app(\App\Tenancy\Tenancy::class);
-    $links = \App\Models\Link::active()->with('organization')->orderBy('name')->get(['id', 'public_id', 'organization_id', 'name', 'url', 'category'])
+    $links = \App\Models\Link::active()->orderBy('name')->get(['id', 'public_id', 'name', 'url', 'category'])
         ->filter(fn ($l) => preg_match('#^https?://#i', $l->url) === 1);
     $starredIds = \App\Models\LinkStar::where('user_id', auth()->id())->pluck('link_id')->all();
     $starred = $links->filter(fn ($l) => in_array($l->id, $starredIds, true));
     $rest = $links->reject(fn ($l) => in_array($l->id, $starredIds, true));
     $category = fn ($l) => $l->category ?: 'Other';
     $groups = collect($starred->isNotEmpty() ? ['Starred' => $starred->values()] : [])
-        ->merge($tenancy->viewingAllOrganizations()
-            ? $rest->groupBy(fn ($l) => $l->organization?->name ?? 'Every client')->sortKeys()
-                ->flatMap(fn ($ofClient, $client) => $ofClient->groupBy($category)->sortKeys()->mapWithKeys(fn ($ls, $c) => [$client.' · '.$c => $ls->values()]))
-            : $rest->groupBy($category)->sortKeys()->map->values());
+        ->merge($rest->groupBy($category)->sortKeys()->map->values());
 @endphp
 @if ($links->isNotEmpty())
     <div class="relative" x-data="{

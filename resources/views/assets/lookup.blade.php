@@ -25,7 +25,7 @@
 
     @foreach ($groups as $group)
         <section class="mt-6">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">{{ $group['title'] }}</h2>
+            <x-heading :level="2" :title="$group['title']" flush />
             <ul class="mt-2 divide-y divide-gray-200 rounded-xl bg-white shadow-xs dark:divide-gray-700/60 dark:bg-gray-800">
                 @foreach ($group['results'] as $result)
                     <li>

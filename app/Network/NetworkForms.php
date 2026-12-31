@@ -7,6 +7,7 @@ use App\Models\Circuit;
 use App\Models\Connection;
 use App\Models\IpAddress;
 use App\Models\Location;
+use App\Models\PrivateNetwork;
 use App\Models\PublishedService;
 use App\Models\Subnet;
 use App\Models\Vendor;
@@ -17,19 +18,21 @@ use App\Tenancy\OrganizationScope;
 use App\Tenancy\Tenancy;
 use Closure;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Illuminate\Database\Eloquent\Builder;
 use InvalidArgumentException;
 
 /**
- * The VLAN, subnet and address forms, shared by the list and subnet pages. Choices come from the record's own client,
- * so editing while viewing all clients offers the right locations and equipment.
+ * The VLAN, subnet and address forms, shared by the list and subnet pages. Choices come from the record's own client.
  */
 final class NetworkForms
 {
@@ -77,35 +80,49 @@ final class NetworkForms
             ->publicIds(Asset::class);
     }
 
-    /** @return list<Component> */
+    /**
+     * The circuit form: its type first, then the ends that type has.
+     *
+     * @return list<Component>
+     */
     public static function circuit(?Circuit $circuit = null): array
     {
         $organizationId = self::organizationId($circuit?->organization_id);
+        $provided = fn (Get $get) => ! $get('owned');
 
         return [
-            Grid::make(3)->schema([
-                Select::make('vendor_id')->label('Provider')->required()->searchable()
-                    ->options(fn () => Vendor::active()->orderBy('name')->pluck('name', 'public_id'))->publicIds(Vendor::class)
-                    ->helperText('From Vendors.'),
-                Select::make('kind')->options(Circuit::KINDS)->required()->default('internet')->selectablePlaceholder(false)->live(),
-                Select::make('status')->options(Circuit::STATUSES)->required()->default('active')->selectablePlaceholder(false),
-                TextInput::make('circuit_id')->label('Circuit ID')->maxLength(255)->helperText('The provider\'s.'),
-                TextInput::make('secondary_circuit_id')->label('Secondary circuit ID')->maxLength(255)->helperText('A second reference, such as a Local ID.'),
-                TextInput::make('speed')->maxLength(60)->placeholder('1 Gbps / 1 Gbps'),
-                DatePicker::make('installed_on')->label('Installed'),
-            ]),
+            Radio::make('kind')->label('Type')->options(Circuit::KINDS)->descriptions(Circuit::EXPLAINED)->columns(['default' => 1, 'sm' => 2])
+                ->required()->default('internet')->live()
+                ->afterStateUpdated(function (Set $set, ?string $state) {
+                    $set('private_network_id', null);
+                    in_array($state, Circuit::OWNABLE, true) || $set('owned', false);
+                }),
+            self::circuitEnd('a', $organizationId),
+            self::circuitNetwork($organizationId),
+            self::circuitEnd('z', $organizationId),
+            Select::make('internet_service')->label('Internet service')->options(Circuit::INTERNET_SERVICES)->placeholder('Not recorded')
+                ->visible(fn (Get $get) => $get('kind') === 'internet')
+                ->helperText('Dedicated is capacity of your own, usually with a promised repair time. Broadband is shared, such as cable or home fiber.'),
             Fieldset::make('Cellular')->columns(3)->visible(fn (Get $get) => $get('kind') === 'cellular')->schema([
                 TextInput::make('line_number')->label('Line')->tel()->maxLength(50),
                 TextInput::make('imei')->label('IMEI')->maxLength(32),
                 TextInput::make('sim_iccid')->label('SIM')->maxLength(32)->helperText('The ICCID.'),
             ]),
-            Fieldset::make('A end')->columns(2)->schema([
-                self::location($organizationId, 'a_location_id')->placeholder('Not recorded'),
-                self::equipment('a_asset_id', $organizationId)->helperText('What it lands on: a firewall, router or switch.'),
-            ]),
-            Fieldset::make('Z end')->columns(2)->schema([
-                self::location($organizationId, 'z_location_id')->placeholder(fn (Get $get) => in_array($get('kind'), Circuit::TO_PROVIDER, true) ? 'The provider' : 'Not recorded'),
-                self::equipment('z_asset_id', $organizationId),
+            Toggle::make('owned')->label('We own it')->live()
+                ->visible(fn (Get $get) => in_array($get('kind'), Circuit::OWNABLE, true))
+                ->helperText('For a run with no provider, such as fiber between two of your buildings.'),
+            Grid::make(3)->schema([
+                Select::make('vendor_id')->label('Provider')->required()->searchable()
+                    ->visible($provided)
+                    ->options(fn () => Vendor::active()->orderBy('name')->pluck('name', 'public_id'))->publicIds(Vendor::class)
+                    ->helperText('From Vendors.'),
+                Select::make('status')->options(Circuit::STATUSES)->required()->default('active')->selectablePlaceholder(false)->live(),
+                DatePicker::make('planned_install_on')->label('Planned install')->visible(fn (Get $get) => $get('status') === 'planned'),
+                DatePicker::make('disconnected_on')->label('Disconnected')->visible(fn (Get $get) => $get('status') === 'disconnected'),
+                TextInput::make('circuit_id')->label('Circuit ID')->maxLength(255)->helperText(fn (Get $get) => $get('owned') ? 'Your own reference, if it has one.' : 'The provider\'s.'),
+                TextInput::make('secondary_circuit_id')->label('Secondary circuit ID')->maxLength(255)->helperText('A second reference, such as a Local ID.'),
+                TextInput::make('speed')->maxLength(60)->placeholder('1 Gbps / 1 Gbps'),
+                DatePicker::make('installed_on')->label('Installed'),
             ]),
             Grid::make(2)->schema([
                 Select::make('subnet_id')->label('IP block')->placeholder('None')->searchable()
@@ -113,17 +130,91 @@ final class NetworkForms
                         ->mapWithKeys(fn (Subnet $s) => [$s->public_id => $s->label()]))
                     ->publicIds(Subnet::class)
                     ->helperText('The subnet holding its public addresses, with the gateway and which address is on which equipment.'),
-                TextInput::make('support_phone')->label('Support phone')->tel()->maxLength(50)->helperText('Empty uses the provider\'s Support contact.'),
+                TextInput::make('support_phone')->visible($provided)->label('Support phone')->tel()->maxLength(50)->helperText('Empty uses the provider\'s Support contact.'),
                 Select::make('upstream_circuit_id')->label('Internet through')->placeholder('Its own')->searchable()
                     ->options(fn () => self::ofClient(Circuit::class, $organizationId)->with('vendor')->whereKeyNot($circuit?->getKey() ?? 0)->get()
                         ->mapWithKeys(fn (Circuit $c) => [$c->public_id => $c->label()]))
                     ->publicIds(Circuit::class)
                     ->helperText('For a location that reaches the internet over another location\'s circuit.'),
-                TextInput::make('account_number')->label('Account number')->maxLength(100)->helperText('The provider\'s account number.'),
-                TextInput::make('billing_account_number')->label('Billing account number')->maxLength(100)->helperText('When the provider bills several circuits under one account.'),
-                TextInput::make('internal_account_number')->label('Internal account number')->maxLength(100)->helperText('Your own reference, such as a cost center or GL account.'),
-                TextInput::make('monthly_cost')->label('Monthly cost')->numeric()->minValue(0)->prefix('$'),
+                Select::make('replaces_circuit_id')->label('Replaces')->placeholder('None')->searchable()
+                    ->options(fn () => self::ofClient(Circuit::class, $organizationId)->with(['vendor', 'aLocation', 'aAsset.location', 'zLocation', 'zAsset.location'])->whereKeyNot($circuit?->getKey() ?? 0)->get()
+                        ->mapWithKeys(fn (Circuit $c) => [$c->public_id => implode(' at ', array_filter([$c->label(), $c->endLocations()->first()?->name]))])->sort(SORT_NATURAL | SORT_FLAG_CASE)->all())
+                    ->publicIds(Circuit::class)
+                    ->rule(fn () => fn (string $attribute, mixed $value, Closure $fail) => ! Circuits::loops($circuit, (int) self::ofClient(Circuit::class, $organizationId)->where('public_id', (string) $value)->value('id'), 'replaces_circuit_id')
+                        || $fail(Circuits::REPLACES_LOOP))
+                    ->helperText('The older circuit this one takes over from. Each one\'s page links to the other.'),
+                TextInput::make('account_number')->visible($provided)->label('Account number')->maxLength(100)->helperText('The provider\'s account number.'),
+                TextInput::make('billing_account_number')->visible($provided)->label('Billing account number')->maxLength(100)->helperText('When the provider bills several circuits under one account.'),
+                TextInput::make('internal_account_number')->visible($provided)->label('Internal account number')->maxLength(100)->helperText('Your own reference, such as a cost center or GL account.'),
+                TextInput::make('monthly_cost')->visible($provided)->label('Monthly cost')->numeric()->minValue(0)->prefix('$'),
             ]),
+            Textarea::make('notes')->rows(2)
+                ->helperText(fn (Get $get) => $get('owned') ? 'Such as the strand count and how deep it is buried.' : null),
+        ];
+    }
+
+    /**
+     * One end of a circuit, shown while its type has that end and no private network stands in for it: where it is, asked
+     * for when the type needs it, and the equipment it lands on, which gives the location when it is at one.
+     *
+     * @param  string  $end  a or z
+     */
+    private static function circuitEnd(string $end, int $organizationId): Fieldset
+    {
+        $missing = fn (Get $get) => Circuit::missingEnds((string) $get('kind'), [])[$end] ?? null;
+        $needed = fn (Get $get) => $missing($get) !== null && ! self::isPlaced($get("{$end}_asset_id"), $organizationId);
+
+        return Fieldset::make(fn (Get $get) => Circuit::ENDS[$get('kind')][$end] ?? '')->columns(2)
+            ->visible(fn (Get $get) => isset(Circuit::ENDS[$get('kind')][$end])
+                && ($end === 'a' || ! isset(PrivateNetwork::KINDS[$get('kind')]) || blank($get('private_network_id'))))
+            ->schema([
+                self::location($organizationId, "{$end}_location_id")->placeholder(fn (Get $get) => $needed($get) ? 'Pick a location' : 'Not recorded')
+                    ->required($needed)
+                    ->validationMessages(['required' => $missing]),
+                self::equipment("{$end}_asset_id", $organizationId)->live()
+                    ->helperText('What it lands on: a firewall, router or switch. Equipment at a location is enough by itself.'),
+            ]);
+    }
+
+    /** The private network an MPLS or VPLS circuit runs into. */
+    private static function circuitNetwork(int $organizationId): Select
+    {
+        return Select::make('private_network_id')->label('Private network')->placeholder('None')->live()
+            ->visible(fn (Get $get) => isset(PrivateNetwork::KINDS[$get('kind')]))
+            ->options(fn (Get $get) => self::ofClient(PrivateNetwork::class, $organizationId)->where('kind', $get('kind'))->orderBy('name')->pluck('name', 'public_id')->all())
+            ->publicIds(PrivateNetwork::class)
+            ->createOptionModalHeading('Add a private network')
+            ->createOptionForm([
+                self::privateNetworkName($organizationId),
+                Textarea::make('notes')->rows(2),
+            ])
+            ->createOptionUsing(fn (array $data, Get $get) => app(PrivateNetworks::class)->add(auth()->user(), [...$data, 'kind' => $get('kind')])->public_id)
+            ->helperText('The network it shares with other locations. Leave it empty when the circuit joins two locations directly.');
+    }
+
+    /** Whether the equipment chosen in a select, by public id, is the client's and at a location. */
+    private static function isPlaced(mixed $publicId, int $organizationId): bool
+    {
+        return filled($publicId) && self::ofClient(Asset::class, $organizationId)->where('public_id', (string) $publicId)->whereNotNull('location_id')->exists();
+    }
+
+    private static function privateNetworkName(int $organizationId, ?PrivateNetwork $network = null): TextInput
+    {
+        return TextInput::make('name')->required()->maxLength(120)->placeholder('Acme WAN')
+            ->rule(fn () => fn (string $attribute, mixed $value, Closure $fail) => ! PrivateNetwork::nameTaken($organizationId, (string) $value, $network)
+                || $fail('There is already a private network with that name.'));
+    }
+
+    /** @return list<Component> */
+    public static function privateNetwork(?PrivateNetwork $network = null): array
+    {
+        $organizationId = self::organizationId($network?->organization_id);
+        $inUse = $network?->circuits()->exists() ?? false;
+
+        return [
+            self::privateNetworkName($organizationId, $network),
+            Select::make('kind')->label('Type')->options(PrivateNetwork::KINDS)->required()->default('mpls')->selectablePlaceholder(false)
+                ->disabled($inUse)->helperText($inUse ? 'Circuits are on it, so its type stays as it is.' : null),
             Textarea::make('notes')->rows(2),
         ];
     }

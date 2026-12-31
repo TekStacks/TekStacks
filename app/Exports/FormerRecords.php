@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Assets\FieldKind;
 use App\Support\DatabaseSchema;
 use Closure;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -24,6 +25,9 @@ final class FormerRecords
 
     /** @var array<string, array<string, int>> links written empty because they named a left out record, by table and column */
     private array $emptied = [];
+
+    /** @var array{fields: array<string, true>, people: array<string, true>}|null the Employee fields on locations and the left out employees, by key and public id */
+    private ?array $named = null;
 
     private readonly DatabaseSchema $database;
 
@@ -106,6 +110,27 @@ final class FormerRecords
         $this->emptied[$table][$column] = ($this->emptied[$table][$column] ?? 0) + 1;
 
         return true;
+    }
+
+    /**
+     * A location's custom values without the Employee fields that name a left out employee, each counted as a link
+     * written empty.
+     */
+    public function emptyEmployeeFields(?string $custom): ?string
+    {
+        $this->named ??= [
+            'fields' => ($this->rows)('asset_fields')->where('applies_to', 'location')->where('kind', FieldKind::Employee->value)->pluck('key')->mapWithKeys(fn (string $key) => [$key => true])->all(),
+            'people' => ($this->rows)('employees')->whereIn('id', array_keys($this->out['employees'] ?? []))->pluck('public_id')->mapWithKeys(fn (string $id) => [$id => true])->all(),
+        ];
+        $values = json_decode($custom ?? '', true);
+        $left = array_filter(array_intersect_key(is_array($values) ? $values : [], $this->named['fields']), fn (mixed $id) => is_string($id) && isset($this->named['people'][$id]));
+        if ($left === []) {
+            return $custom;
+        }
+        $this->emptied['locations']['custom'] = ($this->emptied['locations']['custom'] ?? 0) + count($left);
+        $values = array_diff_key($values, $left);
+
+        return $values === [] ? null : json_encode($values, JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR);
     }
 
     /** @return array<string, array<string, int>> links written empty, by table and column */

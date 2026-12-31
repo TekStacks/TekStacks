@@ -13,7 +13,7 @@ use Illuminate\Contracts\Auth\Access\Authorizable;
  * group, headed by the company's name, its `Resources`, where Help guides sits at 20, its `Configure` and
  * `Administration`, and the admin sidebar's `Platform`), or a group of its own, drawn after the core's groups. Inside a
  * group items sort by position; the core's own items take positions 10, 20, 30 and so on, in the order they are drawn,
- * so 15 sits between the first and the second.
+ * so 15 sits between the first and the second. In `Configure` 40, 50 and 70 hold no core item.
  *
  * A live item names a Livewire component the company sidebar draws in place of the link, in `Main`, `Resources` or a
  * group of the package's own, given `active`: the item's active state, since a redraw is not on the page's route. The

@@ -36,7 +36,8 @@ final class CompanyExport
     /** Encrypted columns written as their plain text. */
     private const DECRYPTED = ['licenses.license_key'];
 
-    public const FORMAT_VERSION = 1;
+    /** The version of the export's layout, written in its manifest. */
+    public const FORMAT_VERSION = 2;
 
     /** Read once per export. */
     private DatabaseSchema $schema;
@@ -177,7 +178,8 @@ final class CompanyExport
     }
 
     /**
-     * The row with its links to left out records set to null; a polymorphic link loses its type as well.
+     * The row with its links to left out records set to null; a polymorphic link loses its type as well, and a location its
+     * Employee field values that name one.
      *
      * @param  Collection<string, array{0: 'keep'|'ref'|'morph', 1: ?string, 2: string}>  $plan
      * @param  array<string, mixed>  $row
@@ -192,6 +194,9 @@ final class CompanyExport
             if ($kind === 'morph' && $this->former->empties($table, $column, FormerRecords::tableOf($row[$target] ?? null), $row[$column])) {
                 $row[$column] = $row[$target] = null;
             }
+        }
+        if ($table === 'locations') {
+            $row['custom'] = $this->former->emptyEmployeeFields($row['custom']);
         }
 
         return $row;

@@ -8,7 +8,7 @@ use Closure;
 
 /**
  * What packages add to documentation pages: actions in a page's header, after Pin and before Archive; badges after its
- * Revisions link; badges beside its title in the library's tree and a folder's list, read from the columns the package
+ * Revisions link; badges beside its title in its space's page tree, read from the columns the package
  * names, which the tree loads; a sentence on Archive's confirmation; and the casts of the columns its own migration
  * adds to doc_pages. A package adds them from its service provider's boot():
  *
@@ -43,7 +43,8 @@ final class PageAdditions
 
     /**
      * An action on the page, built once for each page view and given a closure that returns the page (it is not set
-     * yet when the action is built). Its name must be unique on the page; it hides itself with `visible()`.
+     * yet when the action is built). Its name must be unique on the page; it hides itself with `visible()`. It is never
+     * offered while a client reads the page from the company.
      */
     public function action(Closure $action): static
     {
@@ -61,7 +62,7 @@ final class PageAdditions
     }
 
     /**
-     * A badge beside the page's title in the library's tree and a folder's list, or null where the page has none. Only
+     * A badge beside the page's title in its space's page tree, or null where the page has none. Only
      * the tree's own columns and those named here are loaded, so name every doc_pages column the closure reads.
      *
      * @param  list<string>  $columns

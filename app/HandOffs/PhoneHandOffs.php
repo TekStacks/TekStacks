@@ -53,7 +53,7 @@ class PhoneHandOffs
         $token = PublicId::characters(self::TOKEN_LENGTH);
         $handOff = new PhoneHandOff;
         $handOff->forceFill([
-            'organization_id' => $subject?->getAttribute('organization_id') ?? ($tenancy->viewingAllOrganizations() ? null : $tenancy->organization()->getKey()),
+            'organization_id' => $subject?->getAttribute('organization_id') ?? $tenancy->organization()->getKey(),
             'user_id' => $by->getKey(),
             'kind' => $kind,
             'field' => $kind === PhoneHandOff::SCAN ? $field : null,

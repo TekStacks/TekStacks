@@ -11,6 +11,8 @@ import { registerCrepeField } from './doc-editor';
 import { registerCircuitMap } from './circuit-map';
 import { registerDocDraft } from './doc-draft';
 import { registerDocTree } from './doc-tree';
+import { registerOnThisPage } from './on-this-page';
+import { registerSpaceList } from './space-list';
 import { registerSidebarTip } from './sidebar-tip';
 import { registerImageFocus } from './image-focus';
 import { reviewFocus } from './review-focus';
@@ -46,6 +48,8 @@ document.addEventListener('alpine:init', () => {
     registerCircuitMap(window.Alpine);
     registerDocDraft(window.Alpine);
     registerDocTree(window.Alpine);
+    registerOnThisPage(window.Alpine);
+    registerSpaceList(window.Alpine);
     registerImageFocus(window.Alpine);
 
     window.Alpine.data('themeToggle', () => ({

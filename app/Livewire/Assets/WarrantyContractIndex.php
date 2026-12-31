@@ -8,7 +8,6 @@ use App\Filament\Concerns\InteractsWithPublicIdTable;
 use App\Models\Vendor;
 use App\Models\WarrantyContract;
 use App\Support\RowActions;
-use App\Tenancy\Tenancy;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Forms\Components\DatePicker;
@@ -60,7 +59,7 @@ class WarrantyContractIndex extends Component implements HasActions, HasSchemas,
 
     public function table(Table $table): Table
     {
-        $canEdit = fn () => auth()->user()->can('assets.update') && ! app(Tenancy::class)->viewingAllOrganizations();
+        $canEdit = fn () => auth()->user()->can('assets.update');
 
         return $table
             ->query(WarrantyContract::query()->with('vendor')->withCount(['assets' => fn ($q) => $q->active()]))

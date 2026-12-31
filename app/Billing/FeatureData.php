@@ -61,9 +61,9 @@ final class FeatureData
         $counts = match ($feature) {
             Feature::Vault => ['secret' => $count('secrets'), 'config copy' => $count('device_configs')],
             Feature::Files => ['file and snippet' => $count('files'), 'share link' => $count('file_shares', fn ($q) => $q->whereNull('revoked_at'))],
-            Feature::Documentation => ['page' => $count('doc_pages'), 'folder' => $count('doc_folders'), 'attachment' => $count('doc_attachments')],
+            Feature::Documentation => ['page' => $count('doc_pages'), 'space' => $count('doc_spaces'), 'attachment' => $count('doc_attachments')],
             Feature::Network => ['rack' => $count('racks'), 'VLAN' => $count('vlans'), 'subnet' => $count('subnets'), 'IP address' => $count('ip_addresses'),
-                'circuit' => $count('circuits'), 'cable' => $count('connections'), 'power circuit' => $count('power_circuits'),
+                'circuit' => $count('circuits'), 'private network' => $count('private_networks'), 'cable' => $count('connections'), 'power circuit' => $count('power_circuits'),
                 'port' => (int) DB::table('ports')->whereIn('asset_id', DB::table('assets')->where('tenant_id', $id)->select('id'))->count()],
             Feature::Services => ['service' => $count('services')],
             Feature::Checklists => ['checklist' => $count('checklists'), 'checklist template' => $count('checklist_templates')],
@@ -120,13 +120,13 @@ final class FeatureData
         $deletes = match ($feature) {
             Feature::Files => [$mine('file_share_opens'), $mine('file_shares'), $mine('file_subjects'),
                 DB::table('change_files')->whereIn('file_id', $ids('files')), $mine('file_versions'), $mine('files')],
-            Feature::Documentation => [$mine('doc_page_revisions'), $mine('doc_attachments'), $mine('doc_pages'), $mine('doc_folders')],
+            Feature::Documentation => [$mine('doc_page_revisions'), $mine('doc_attachments'), $mine('doc_pages'), $mine('doc_spaces')],
             Feature::Network => [
                 DB::table('port_vlan')->where(fn ($q) => $q->whereIn('port_id', DB::table('ports')->whereIn('asset_id', $ids('assets'))->select('id'))->orWhereIn('vlan_id', $ids('vlans'))),
                 DB::table('ports')->whereIn('asset_id', $ids('assets')), DB::table('lags')->whereIn('asset_id', $ids('assets')),
                 DB::table('power_feeds')->where(fn ($q) => $q->whereIn('power_circuit_id', $ids('power_circuits'))->orWhereIn('asset_id', $ids('assets'))),
                 $mine('power_circuits'), $mine('connections'), $mine('ip_addresses'), $mine('ip_ranges'), $mine('subnets'), $mine('vlans'),
-                $mine('circuits'), $mine('rack_items'), $mine('racks'),
+                $mine('circuits'), $mine('private_networks'), $mine('rack_items'), $mine('racks'),
             ],
             Feature::Services => [DB::table('service_subscribers')->whereIn('service_id', $ids('services')), $mine('services')],
             Feature::Checklists => [DB::table('checklist_items')->whereIn('checklist_id', $ids('checklists')), $mine('checklists'), $mine('checklist_templates')],

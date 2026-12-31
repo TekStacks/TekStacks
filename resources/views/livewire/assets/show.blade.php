@@ -103,7 +103,7 @@
         <section class="grid gap-4 rounded-xl bg-white p-6 text-sm shadow-xs dark:bg-gray-800 sm:grid-cols-2">
             @if ($contract)
                 <div>
-                    <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">Warranty</h2>
+                    <x-heading :level="2" title="Warranty" flush />
                     <p class="mt-2 font-medium">{{ $contract->name }}
                         @if ($contract->isExpired())<span class="ml-1 rounded bg-red-100 px-1.5 py-0.5 text-xs text-red-800 dark:bg-red-900/40 dark:text-red-300">Expired</span>@endif
                     </p>
@@ -114,7 +114,7 @@
             @endif
             @if ($vendor)
                 <div>
-                    <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">Vendor</h2>
+                    <x-heading :level="2" title="Vendor" flush />
                     <p class="mt-2 font-medium">{{ $vendor->name }}@if ($vendor->account_number) <span class="font-normal text-gray-500">· account {{ $vendor->account_number }}</span>@endif</p>
                     @foreach ($vendor->contacts->whereIn('type', ['support', 'account_rep'])->take(2) as $contact)
                         <p>{{ $contact->typeLabel() }}:
@@ -149,14 +149,14 @@
     <div class="grid gap-6 lg:grid-cols-3 [&>*]:min-w-0">
         <div class="space-y-6 lg:col-span-2">
             <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">Details</h2>
+                <x-heading :level="2" title="Details" flush />
                 <div class="mt-2 divide-y divide-gray-100 dark:divide-gray-700/60">
                     @foreach (['What it is' => $details, 'Where it is' => $where, 'MAC addresses' => $macRows, 'Specifications' => $specs, 'Purchase and warranty' => $purchase, 'Your fields' => $custom] as $group => $items)
                         @php($addsMac = $group === 'MAC addresses' && $this->addMacAddressAction->isVisible())
                         @continue($items === [] && ! $addsMac)
                         <div class="py-4 first:pt-2 last:pb-0">
                             <div class="flex flex-wrap items-center justify-between gap-2">
-                                <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">{{ $group }}</h3>
+                                <x-heading :level="3" :title="$group" flush />
                                 @if ($addsMac)
                                     {{ $this->addMacAddressAction }}
                                 @endif
@@ -200,7 +200,7 @@
             @if ($asset->isHost() && auth()->user()->can('network.view'))
                 <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
                     <div class="flex flex-wrap items-baseline justify-between gap-2">
-                        <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">Virtual machines</h2>
+                        <x-heading :level="2" title="Virtual machines" flush />
                         <p class="text-sm text-gray-600 dark:text-gray-400">{{ \App\Assets\TypeSpecs::display('hypervisor', $asset->hypervisor()) }} ·
                             @if ($asset->cluster)<a href="{{ route('network.clusters.show', $asset->cluster) }}" class="hover:underline">{{ $asset->cluster->name }}</a>@else standalone host @endif
                         </p>
@@ -229,7 +229,7 @@
         </div>
 
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800" data-shot="history">
-            <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">History</h2>
+            <x-heading :level="2" title="History" flush />
             <ol class="mt-4 space-y-4">
                 @foreach ($timeline as $event)
                     <li class="border-l-2 pl-3 {{ $event['kind'] === 'custody' ? 'border-blue-400' : 'border-gray-200 dark:border-gray-700' }}">

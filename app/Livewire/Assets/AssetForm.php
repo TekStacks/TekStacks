@@ -117,13 +117,6 @@ class AssetForm extends Component implements HasActions, HasSchemas
     {
         $this->asset = $asset?->exists ? $asset : null;
 
-        if ($this->asset === null && app(Tenancy::class)->viewingAllOrganizations()) {
-            Notification::make()->title('Pick a client in the switcher first')->warning()->send();
-            $this->redirectRoute('assets.index');
-
-            return;
-        }
-
         if ($this->asset === null && filled($for = request()->query('for'))) {
             $this->forEmployee = $this->assignee($for)?->public_id;
         }

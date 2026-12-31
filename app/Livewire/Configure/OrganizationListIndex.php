@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Configure;
 
+use App\Catalog\CustomValues;
 use App\Catalog\LocationForm;
 use App\Catalog\OrganizationLists;
 use App\Features\Feature;
@@ -78,7 +79,6 @@ class OrganizationListIndex extends Component implements HasActions, HasSchemas,
     public function table(Table $table): Table
     {
         ['model' => $model, 'one' => $one, 'used' => $used] = $this->config();
-        $adding = fn () => ! app(Tenancy::class)->viewingAllOrganizations();
         // A location's image as a small thumbnail, for those who may see files.
         $images = $model === Location::class && app(Tenancy::class)->tenant()->hasFeature(Feature::Files) && auth()->user()->can('files.view');
         $query = $used ? $model::query()->withCount($used) : $model::query();
@@ -86,9 +86,15 @@ class OrganizationListIndex extends Component implements HasActions, HasSchemas,
         if ($locations) {
             $query->withCount(['employees as people_count' => fn (Builder $q) => $q->current()]);
         }
+        $employeeColumns = $locations ? CustomValues::employeeColumns('location') : [];
+        if ($employeeColumns !== []) {
+            CustomValues::withEmployees('location', $query);
+        }
 
         return $table
             ->query($images ? $query->with('image') : $query)
+            // Each list keeps its own shown columns, filters and sort.
+            ->identifier($this->list)
             ->defaultSort('name')
             ->recordUrl(fn (Model $entry) => $entry instanceof Location ? route('locations.show', $entry) : null)
             ->columns([
@@ -100,6 +106,7 @@ class OrganizationListIndex extends Component implements HasActions, HasSchemas,
                     ->description(fn (Model $entry) => $entry instanceof Location ? (implode(', ', array_filter([$entry->city, $entry->region], filled(...))) ?: null) : null),
                 TextColumn::make("{$used}_count")->label(ucfirst((string) $used))->sortable()->visible($used !== null),
                 ...($locations ? [TextColumn::make('people_count')->label('People')->sortable()] : []),
+                ...$employeeColumns,
                 // Locations are badged only in the archived view; the other lists show every entry's status.
                 TextColumn::make('archived_at')->label('Status')->badge()
                     ->visible(fn () => ! $locations || (bool) ($this->getTableFilterState('archived')['value'] ?? false))
@@ -107,6 +114,7 @@ class OrganizationListIndex extends Component implements HasActions, HasSchemas,
                     ->color(fn (string $state) => $state === 'Active' ? 'success' : 'gray'),
             ])
             ->filters([
+                ...($locations ? CustomValues::employeeFilters('location', Location::class) : []),
                 TernaryFilter::make('archived')->label('Archived')
                     ->placeholder('Hide archived')->trueLabel('Only archived')->falseLabel('Hide archived')
                     ->queries(
@@ -116,13 +124,13 @@ class OrganizationListIndex extends Component implements HasActions, HasSchemas,
                     ),
             ])
             ->headerActions([
-                Action::make('create')->label("Add {$one}")->visible($adding)
+                Action::make('create')->label("Add {$one}")
                     ->modalWidth($model === Location::class ? '2xl' : null)
                     ->schema(fn () => $model === Location::class ? LocationForm::fields() : [$this->nameField()])
                     ->action(function (array $data) use ($model) {
                         if ($model === Location::class) {
                             $location = app(OrganizationLists::class)->saveLocation(auth()->user(), null, $data);
-                            LocationForm::placeNewManager(auth()->user(), $location, $data);
+                            LocationForm::placeNewEmployees(auth()->user(), $location, $data);
                         } else {
                             app(OrganizationLists::class)->create(auth()->user(), $model, $data['name']);
                         }
@@ -149,7 +157,15 @@ class OrganizationListIndex extends Component implements HasActions, HasSchemas,
                     ->visible(fn (Model $entry) => $entry->archived_at !== null)
                     ->action(fn (Model $entry) => app(OrganizationLists::class)->archive(auth()->user(), $entry, false)),
             ]))
-            ->emptyStateHeading("No {$this->list} yet");
+            ->emptyStateHeading(fn () => $this->narrowed() ? 'Nothing matches' : "No {$this->list} yet")
+            ->emptyStateDescription(fn () => $this->narrowed() ? "No {$one} matches this search or these filters." : null);
+    }
+
+    /** Whether a search or a filter is narrowing the list. Hiding archived entries, as the list does unasked, is not. */
+    private function narrowed(): bool
+    {
+        return filled($this->getTableSearch())
+            || collect($this->getTable()->getFilters())->keys()->contains(fn (string $filter) => (bool) ($this->getTableFilterState($filter)['value'] ?? false));
     }
 
     public function render(): View

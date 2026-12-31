@@ -6,10 +6,12 @@ use App\Models\Asset;
 use App\Models\Circuit;
 use App\Models\Connection;
 use App\Models\Location;
+use App\Models\PrivateNetwork;
 
 /**
- * A location's network as Mermaid, drawn from the records each time so it cannot drift: its circuits, its equipment
- * with a network role, anything they connect to, and the connections between them.
+ * A location's network as Mermaid, drawn from the records each time so it cannot drift: its equipment with a network
+ * role, anything there it connects to, the connections between them, and its circuits, each continued to the other
+ * location, the private network or the internet. Another location is one box, without its equipment.
  */
 final class LocationDiagram
 {
@@ -19,22 +21,28 @@ final class LocationDiagram
         'server' => ['[[', ']]'], 'storage' => ['[(', ')]'], 'ups' => ['[/', '/]'], 'other' => ['[', ']'],
     ];
 
+    /** What drawing a circuit reads. */
+    private const CIRCUIT = ['vendor', 'aLocation', 'zLocation', 'aAsset.location', 'zAsset.location', 'privateNetwork'];
+
     /** @var array<string, string> node key => node id */
     private array $ids = [];
 
     /** @var list<string> */
     private array $lines = [];
 
+    private Location $location;
+
     /** Null when the location has nothing to draw. */
     public function for(Location $location): ?string
     {
+        $this->location = $location;
         $this->ids = [];
         $this->lines = ['graph TD'];
 
         $devices = Asset::active()->with('type')->where('location_id', $location->getKey())->ofTypes(Asset::DIAGRAM_TYPES)->get();
-        $circuits = Circuit::with(['vendor', 'aAsset', 'zAsset'])->where('status', '!=', 'disconnected')
-            ->where(fn ($q) => $q->where('a_location_id', $location->getKey())->orWhere('z_location_id', $location->getKey()))->get();
-        $connections = Connection::with(['aAsset', 'zAsset', 'aCircuit.vendor', 'zCircuit.vendor'])
+        $circuits = Circuit::with(self::CIRCUIT)->where('status', '!=', 'disconnected')
+            ->withEndAt($location->getKey())->get();
+        $connections = Connection::with(['aAsset.location', 'zAsset.location', 'aCircuit' => fn ($q) => $q->with(self::CIRCUIT), 'zCircuit' => fn ($q) => $q->with(self::CIRCUIT)])
             ->where(fn ($q) => $q->whereIn('a_asset_id', $devices->modelKeys())->orWhereIn('z_asset_id', $devices->modelKeys())
                 ->orWhereIn('a_circuit_id', $circuits->modelKeys())->orWhereIn('z_circuit_id', $circuits->modelKeys()))
             ->get();
@@ -47,8 +55,8 @@ final class LocationDiagram
         foreach ($circuits as $circuit) {
             $id = $this->circuit($circuit);
             // The end at this location lands on a piece of equipment: draw that link.
-            $lands = (int) $circuit->a_location_id === (int) $location->getKey() ? $circuit->aAsset : $circuit->zAsset;
-            if ($lands) {
+            $lands = $circuit->endLocation('a')?->is($location) ? $circuit->aAsset : $circuit->zAsset;
+            if ($lands && ! $this->isElsewhere($lands)) {
                 $this->lines[] = "    {$id} --- {$this->asset($lands)}";
             }
         }
@@ -64,12 +72,34 @@ final class LocationDiagram
         return implode("\n", $this->lines);
     }
 
+    /**
+     * The node a connection's end is drawn at. Equipment at another location is that location's box, or nothing on a
+     * circuit's connection, since the circuit is drawn to where it goes. A disconnected circuit is not drawn.
+     */
     private function end(Connection $connection, string $end): ?string
     {
-        $asset = $end === 'a' ? $connection->aAsset : $connection->zAsset;
-        $circuit = $end === 'a' ? $connection->aCircuit : $connection->zCircuit;
+        [$asset, $circuit] = $end === 'a' ? [$connection->aAsset, $connection->aCircuit] : [$connection->zAsset, $connection->zCircuit];
 
-        return $asset ? $this->asset($asset) : ($circuit ? $this->circuit($circuit) : null);
+        if ($asset && $this->isElsewhere($asset)) {
+            return $asset->location && ! $connection->aCircuit && ! $connection->zCircuit ? $this->place($asset->location) : null;
+        }
+
+        return $asset ? $this->asset($asset) : ($circuit && $circuit->status !== 'disconnected' ? $this->circuit($circuit) : null);
+    }
+
+    private function isElsewhere(Asset $asset): bool
+    {
+        return $asset->location_id !== null && $asset->location_id !== $this->location->getKey();
+    }
+
+    private function place(Location $location): string
+    {
+        return $this->node('l'.$location->getKey(), fn (string $id) => "    {$id}(\"".self::text($location->name).'")');
+    }
+
+    private function network(PrivateNetwork $network): string
+    {
+        return $this->node('p'.$network->getKey(), fn (string $id) => "    {$id}((\"".self::text($network->name).'"))');
     }
 
     private function asset(Asset $asset): string
@@ -82,9 +112,27 @@ final class LocationDiagram
         });
     }
 
+    /** A circuit's node, with the line to where it goes the first time it is drawn. */
     private function circuit(Circuit $circuit): string
     {
-        return $this->node('c'.$circuit->getKey(), fn (string $id) => "    {$id}([\"".self::text($circuit->label()).($circuit->speed ? '<br/>'.self::text($circuit->speed) : '').'"])');
+        $drawn = isset($this->ids['c'.$circuit->getKey()]);
+        $label = implode('<br/>', array_map(self::text(...), array_filter([$circuit->label(), $circuit->speed, $circuit->status === 'planned' ? $circuit->statusLabel() : null])));
+        $id = $this->node('c'.$circuit->getKey(), fn (string $id) => "    {$id}([\"{$label}\"])");
+
+        if (! $drawn) {
+            $far = $circuit->farLocation($this->location);
+            $goes = match (true) {
+                in_array($circuit->kind, Circuit::TO_PROVIDER, true) => $this->node('internet', fn (string $id) => "    {$id}((\"Internet\"))"),
+                $far !== null => $this->place($far),
+                $circuit->privateNetwork !== null => $this->network($circuit->privateNetwork),
+                default => null,
+            };
+            if ($goes) {
+                $this->lines[] = "    {$id} --- {$goes}";
+            }
+        }
+
+        return $id;
     }
 
     private function node(string $key, callable $define): string

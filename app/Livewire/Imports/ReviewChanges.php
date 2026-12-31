@@ -4,11 +4,11 @@ namespace App\Livewire\Imports;
 
 use App\Filament\Action;
 use App\Imports\CompleteImport;
+use App\Imports\EmployeeCells;
 use App\Imports\RecordTypes;
 use App\Imports\ReviewImportRow;
 use App\Models\ImportBatch;
 use App\Models\ImportRow;
-use App\Tenancy\Tenancy;
 use App\Writes\Conflict;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
@@ -59,7 +59,7 @@ class ReviewChanges extends Component implements HasActions, HasSchemas
         return Action::make('complete')->label('Complete import')
             ->color(fn () => CompleteImport::pending($this->batch()) === null ? 'primary' : 'gray')
             ->visible(fn () => in_array($this->batch()->state, ['done', 'completing'], true))
-            ->disabled(fn () => app(Tenancy::class)->viewingAllOrganizations() || $this->batch()->state !== 'done' || ! $this->rowsLeft() || CompleteImport::pending($this->batch()) !== null)
+            ->disabled(fn () => $this->batch()->state !== 'done' || ! $this->rowsLeft() || CompleteImport::pending($this->batch()) !== null)
             ->requiresConfirmation()
             ->modalHeading('Complete the import?')
             ->modalDescription(function () {
@@ -70,7 +70,6 @@ class ReviewChanges extends Component implements HasActions, HasSchemas
             })
             ->modalSubmitActionLabel('Complete import')
             ->action(function () {
-                abort_if(app(Tenancy::class)->viewingAllOrganizations(), 403);
                 try {
                     app(CompleteImport::class)(auth()->user(), $this->batch());
                 } catch (ValidationException $e) {
@@ -115,7 +114,7 @@ class ReviewChanges extends Component implements HasActions, HasSchemas
         $counts = ['new' => 0, 'update' => 0, 'unchanged' => 0, 'skipped' => 0, 'review' => 0];
         $plans = [];
         $proposed = [];
-        $rows = app(Tenancy::class)->viewingAllOrganizations() ? collect() : ImportRow::query()->where('import_batch_id', $batch->getKey())->orderBy('row')->get();
+        $rows = ImportRow::query()->where('import_batch_id', $batch->getKey())->orderBy('row')->get();
         foreach ($rows as $row) {
             $standing = ReviewImportRow::standing($row);
             $fields = ReviewImportRow::toWrite($row);
@@ -165,6 +164,7 @@ class ReviewChanges extends Component implements HasActions, HasSchemas
         $fields = RecordTypes::fields($type);
         $keys = RecordTypes::get($type)['keys'];
         $checkboxes = RecordTypes::checkboxes($type);
+        $employees = EmployeeCells::of($type, auth()->user());
         $sections = array_filter([
             'Your edits and decisions' => array_filter($plans, fn (array $plan) => $plan['decided']),
             'Still to review' => array_filter($plans, fn (array $plan) => ! $plan['decided'] && $plan['action'] === 'review'),
@@ -174,7 +174,6 @@ class ReviewChanges extends Component implements HasActions, HasSchemas
 
         return view('livewire.imports.review-changes', [
             'batch' => $batch,
-            'allClients' => app(Tenancy::class)->viewingAllOrganizations(),
             'records' => RecordTypes::noun($type, true),
             'counts' => $counts,
             'proposed' => $proposed,
@@ -193,11 +192,12 @@ class ReviewChanges extends Component implements HasActions, HasSchemas
 
                 return 'Row '.$row->row;
             },
-            'shown' => fn (string $field, ?string $value) => RecordTypes::shown($type, $field, $value, $checkboxes),
-            'summary' => function (ImportRow $row) use ($type, $checkboxes) {
-                $values = array_diff_key($row->effective(), ['name' => true]);
+            'shown' => fn (string $field, ?string $value) => $employees->name($field, $value) ?? RecordTypes::shown($type, $field, $value, $checkboxes),
+            'unmatched' => fn (ImportRow $row) => $employees->unmatched($row->effective()),
+            'summary' => function (ImportRow $row) use ($type, $checkboxes, $employees) {
+                $values = array_diff_key($row->effective(), ['name' => true], $employees->unmatched($row->effective()));
 
-                return implode(' · ', array_map(fn (string $field) => RecordTypes::shown($type, $field, $values[$field], $checkboxes), array_keys($values)));
+                return implode(' · ', array_map(fn (string $field) => $employees->name($field, $values[$field]) ?? RecordTypes::shown($type, $field, $values[$field], $checkboxes), array_keys($values)));
             },
         ]);
     }

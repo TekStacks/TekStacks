@@ -5,6 +5,7 @@ namespace App\Notifications\Assets;
 use App\Inbox\KeptInInbox;
 use App\Models\Asset;
 use App\Notifications\Concerns\Greets;
+use App\Support\RecordLink;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\HtmlString;
@@ -52,7 +53,7 @@ class FoundDeviceReported extends Notification implements KeptInInbox
             }
         }
 
-        return $mail->action('Open the equipment', $asset->tenant->url('/assets/'.$asset->getRouteKey()))
+        return $mail->action('Open the equipment', RecordLink::for($asset->tenant, $asset))
             ->line('TekStacks passed this on and did not check who sent it.');
     }
 }

@@ -24,6 +24,16 @@ use Illuminate\Validation\ValidationException;
 final class IncomingLicenseSeats extends IncomingRecords
 {
     /**
+     * The company's software by name, for the field naming a seat's software, or null for any other field.
+     *
+     * @return array<string, string>|null
+     */
+    public static function options(string $field): ?array
+    {
+        return $field === 'software' ? (Software::query()->orderBy('name')->pluck('name', 'name')->all() ?: null) : null;
+    }
+
+    /**
      * The source's own id for the seat a row names, by its license and holder together.
      *
      * @param  array<string, string>  $values

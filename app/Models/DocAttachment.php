@@ -4,7 +4,7 @@ namespace App\Models;
 
 use App\Audit\Audited;
 use App\Models\Concerns\HasPublicId;
-use App\Tenancy\Concerns\BelongsToOrganization;
+use App\Tenancy\Concerns\ReadableInClients;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -12,8 +12,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class DocAttachment extends Model
 {
     use Audited;
-    use BelongsToOrganization;
     use HasPublicId;
+    use ReadableInClients;
 
     public const PUBLIC_ID_PREFIX = 'att';
 

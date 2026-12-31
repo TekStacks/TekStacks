@@ -6,7 +6,7 @@
 
     @if ($consoles->isNotEmpty())
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Equipment management addresses</h2>
+            <x-heading :level="2" title="Equipment management addresses" flush />
             <ul class="mt-3 divide-y divide-gray-100 text-sm dark:divide-gray-700/60">
                 @foreach ($consoles as $asset)
                     <li class="flex flex-wrap items-baseline justify-between gap-2 py-2" wire:key="console-{{ $asset->public_id }}">

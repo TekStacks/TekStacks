@@ -131,7 +131,7 @@ class RoomShow extends Component implements HasActions, HasSchemas
         return view('livewire.network.room-show', [
             'power' => PowerPath::forRoom($this->room),
             'equipment' => Asset::where('room_id', $this->room->getKey())->active()->with(['type', 'manufacturer'])->orderBy('asset_tag')->limit(200)->get(),
-            'circuits' => Circuit::with('vendor')->where(fn ($q) => $q->where('a_location_id', $this->room->location_id)->orWhere('z_location_id', $this->room->location_id))->get(),
+            'circuits' => Circuit::with('vendor')->withEndAt((int) $this->room->location_id)->get(),
         ])->title($this->room->name);
     }
 }

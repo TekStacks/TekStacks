@@ -24,7 +24,7 @@
         @endunless
     </td>
     <td class="sticky left-12 z-10 w-44 min-w-44 border-r border-gray-100 px-2 py-3 align-top dark:border-gray-700/60 {{ $cell }}">
-        <span class="font-medium whitespace-nowrap text-gray-800 dark:text-gray-100">Row {{ $row->row }}</span>
+        @include('livewire.imports.review-import-tick')
         @include('livewire.imports.review-import-labels')
     </td>
     @foreach ($columns as $field => $label)

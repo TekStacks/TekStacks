@@ -9,7 +9,10 @@ use App\Models\User;
 use App\Writes\Authorize;
 use Generator;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -18,7 +21,8 @@ use Illuminate\Validation\ValidationException;
  * column goes to the field the mapping names for it, or is left out; without a mapping the columns are guessed from
  * their headers. Rows are matched on the record type's keys, or on the one field the importer picked. An Excel
  * workbook, a file over the row cap, a field the type cannot be matched on, or a file with no column to match on is
- * refused whole before any work. Any other file is kept and imported by a queued job with its mapping and match field,
+ * refused whole before any work, and so is a mapping leaving a field new records need with neither a column nor a value
+ * set for it. Any other file is kept and imported by a queued job with its mapping and match field,
  * in the client it was uploaded in, as the person who uploaded it. A cell that is not UTF-8 is read as Windows-1252.
  * Needs imports.run and the permission to see the record type.
  *
@@ -34,12 +38,13 @@ final class ImportSpreadsheet
      * @param  string|null  $matchOn  the one field rows are matched on, in place of the record type's keys
      * @param  array<int, ?string>  $labels  the label of each column going to a field that takes several columns, by its
      *                                       position: each of its values is given that label
+     * @param  array<string, ?string>  $defaults  the value each new record takes for a field no column goes to, by field
      * @return ImportBatch the queued batch, which the job fills in
      *
-     * @throws ValidationException when the file, the mapping or a label is refused
+     * @throws ValidationException when the file, the mapping, a value set for a field or a label is refused
      * @throws AuthorizationException without imports.run, or without the permission to see the record type
      */
-    public function __invoke(?Actor $actor, string $recordType, string $path, ?array $columns = null, ?string $matchOn = null, array $labels = []): ImportBatch
+    public function __invoke(?Actor $actor, string $recordType, string $path, ?array $columns = null, ?string $matchOn = null, array $labels = [], array $defaults = []): ImportBatch
     {
         Authorize::to($actor, 'imports.run');
         if (! RecordTypes::viewable($actor, $recordType)) {
@@ -58,8 +63,9 @@ final class ImportSpreadsheet
                 throw ValidationException::withMessages(['file' => "The file needs a {$named} column in its first row."]);
             }
         } else {
-            self::check($recordType, $columns, $matchOn);
+            self::check($recordType, $columns, $matchOn, $defaults, self::equipmentTypes($recordType, $path, $columns, $defaults), $actor);
         }
+        $defaults = self::defaults($actor, $recordType, $columns, $defaults);
         $labels = self::labelsOf($recordType, $columns, $labels);
 
         $file = Str::random(40);
@@ -75,7 +81,8 @@ final class ImportSpreadsheet
         $batch = (new ImportBatch)->forceFill([
             'source' => 'spreadsheet', 'record_type' => $recordType, 'started_by_user_id' => $actor instanceof User ? $actor->getKey() : null,
             'state' => 'queued', 'progress' => 0, 'columns' => array_map(fn (int $i) => $columns[$i] ?? null, array_keys($headers)),
-            'labels' => $labels === [] ? null : array_map(fn (int $i) => $labels[$i] ?? null, array_keys($headers)), 'match_on' => $matchOn,
+            'labels' => $labels === [] ? null : array_map(fn (int $i) => $labels[$i] ?? null, array_keys($headers)),
+            'defaults' => $defaults === [] ? null : $defaults, 'match_on' => $matchOn,
             'total' => SpreadsheetRows::count($path), 'file' => $file, 'counts' => ['new' => 0, 'changed' => 0, 'unchanged' => 0], 'refused' => [],
         ]);
         $batch->save();
@@ -189,14 +196,18 @@ final class ImportSpreadsheet
 
     /**
      * Refuses a mapping that names a field the record type does not have, sends two columns to a field that takes one,
-     * or leaves every field rows are matched on without a column.
+     * leaves every field rows are matched on without a column, sets a value its field does not take, or leaves a field each
+     * row, each new record or one of the equipment types the rows are of needs with neither a column nor a value.
      *
      * @param  list<?string>  $columns
      * @param  string|null  $matchOn  the one field rows are matched on, in place of the record type's keys
+     * @param  array<string, ?string>  $defaults  the value set for each field no column goes to, by field
+     * @param  list<string>  $equipmentTypes  what equipmentTypes() gives for the file
+     * @param  ?Actor  $actor  who sets the values, or null for the system
      *
      * @throws ValidationException
      */
-    public static function check(string $recordType, array $columns, ?string $matchOn = null): void
+    public static function check(string $recordType, array $columns, ?string $matchOn = null, array $defaults = [], array $equipmentTypes = [], ?Actor $actor = null): void
     {
         $keys = self::keys($recordType, $matchOn);
         $fields = RecordTypes::fields($recordType);
@@ -214,6 +225,89 @@ final class ImportSpreadsheet
             $named = implode(' or ', array_map(fn (string $key) => $fields[$key], $keys));
             throw ValidationException::withMessages(['columns' => "Map a column to {$named}: rows are matched on it."]);
         }
+
+        $given = [...self::covered($recordType, $mapped), ...array_keys(self::defaults($actor, $recordType, $columns, $defaults))];
+        $missing = array_diff(array_unique([...RecordTypes::required($recordType), ...RecordTypes::requiredForNew($recordType, $equipmentTypes)]), $given);
+        if ($missing !== []) {
+            if (($refused = EmployeeCells::of($recordType, $actor)->refused(array_flip($missing))) !== []) {
+                throw ValidationException::withMessages(['defaults' => implode(' ', $refused)]);
+            }
+            $ofTypes = array_intersect_key(RecordTypes::typesWith($recordType, $equipmentTypes), array_flip($missing));
+            [$settable, $own] = collect($missing)->diff(array_keys($ofTypes))->partition(fn (string $field) => RecordTypes::takesDefault($recordType, $field));
+            $named = fn (Collection $group, string $what) => $group->isEmpty() ? null
+                : $group->map(fn (string $field) => $fields[$field])->join(', ', ' and ').($group->count() === 1 ? ' needs ' : ' need ').$what;
+            throw ValidationException::withMessages(['defaults' => implode(' ', array_filter([$named($settable, 'a column or a default value.'), $named($own, 'a column.'),
+                ...array_map(fn (string $field, array $types) => "{$fields[$field]} is required for ".Arr::join($types, ', ', ' and ').': map a column to it or give it a default value.', array_keys($ofTypes), $ofTypes)]))]);
+        }
+    }
+
+    /**
+     * The names of the types an equipment file's rows are of: those its Type column holds, once each in any letter case,
+     * else the default type. None for another record type.
+     *
+     * @param  list<?string>  $columns
+     * @param  array<string, ?string>  $defaults  by field
+     * @return list<string>
+     */
+    public static function equipmentTypes(string $recordType, string $path, array $columns, array $defaults): array
+    {
+        if ($recordType !== 'assets') {
+            return [];
+        }
+        $column = array_search('type', $columns, true);
+        if ($column === false) {
+            return array_values(array_filter([trim((string) ($defaults['type'] ?? ''))], filled(...)));
+        }
+        $names = [];
+        $rows = SpreadsheetRows::read($path);
+        for ($rows->next(); $rows->valid(); $rows->next()) {
+            $name = trim(self::utf8($rows->current()[$column] ?? ''));
+            if ($name !== '') {
+                $names[mb_strtolower($name)] ??= $name;
+            }
+        }
+
+        return array_values($names);
+    }
+
+    /**
+     * The values set for fields no column goes to, trimmed and as the record type reads them, blank ones and those of a
+     * field a column goes to left out.
+     *
+     * @param  list<?string>  $columns
+     * @param  array<string, ?string>  $defaults  by field
+     * @return array<string, string>
+     *
+     * @throws ValidationException when the type has no such field, the field tells records apart, a value does not fit its
+     *                             field, or an Employee field's names nobody or is set by someone who cannot see employees
+     */
+    public static function defaults(?Actor $actor, string $recordType, array $columns, array $defaults): array
+    {
+        $fields = RecordTypes::fields($recordType);
+        $checkboxes = RecordTypes::checkboxes($recordType);
+        $values = [];
+        foreach (array_diff_key($defaults, array_flip(self::covered($recordType, $columns))) as $field => $value) {
+            $value = trim((string) $value);
+            if ($value === '') {
+                continue;
+            }
+            if (! isset($fields[$field])) {
+                throw ValidationException::withMessages(['defaults' => 'Pick a field from the list for each default value.']);
+            }
+            if (! RecordTypes::takesDefault($recordType, $field)) {
+                throw ValidationException::withMessages(['defaults' => "{$fields[$field]} cannot have a default value: each record has its own."]);
+            }
+            $values[$field] = in_array($field, $checkboxes, true) ? Intake::checkbox($value) : $value;
+        }
+        $class = RecordTypes::get($recordType)['values'] ?? null;
+        $values = $class === null ? $values : $class::clean($values);
+        Validator::make(Arr::undot($values), array_intersect_key(RecordTypes::rules($recordType), $values), [], array_map(strtolower(...), $fields))->validate();
+        $employees = EmployeeCells::of($recordType, $actor);
+        if (($errors = $employees->refused($values) + $employees->unmatched($values)) !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        return $values;
     }
 
     /**

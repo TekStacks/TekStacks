@@ -8,7 +8,6 @@ use App\Models\Service;
 use App\Services\ServiceForm;
 use App\Services\Services;
 use App\Support\RowActions;
-use App\Tenancy\Tenancy;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Notifications\Notification;
@@ -72,7 +71,7 @@ class ServiceIndex extends Component implements HasActions, HasSchemas, HasTable
             ])
             ->headerActions([
                 Action::make('create')->label('Add service')->modalWidth('3xl')
-                    ->visible(fn () => auth()->user()->can('services.manage') && ! app(Tenancy::class)->viewingAllOrganizations())
+                    ->visible(fn () => auth()->user()->can('services.manage'))
                     ->schema(ServiceForm::fields())
                     ->extraModalFooterActions(fn (Action $action) => [
                         $action->makeModalSubmitAction('createAnother', arguments: ['another' => true])->label('Create and add another'),

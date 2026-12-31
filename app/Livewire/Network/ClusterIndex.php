@@ -5,7 +5,6 @@ namespace App\Livewire\Network;
 use App\Filament\Action;
 use App\Filament\Concerns\InteractsWithPublicIdTable;
 use App\Models\Cluster;
-use App\Tenancy\Tenancy;
 use App\Virtualization\Clusters;
 use App\Virtualization\Forms;
 use Filament\Actions\Concerns\InteractsWithActions;
@@ -54,7 +53,7 @@ class ClusterIndex extends Component implements HasActions, HasSchemas, HasTable
             ])
             ->headerActions([
                 Action::make('create')->label('Add cluster')->modalWidth('2xl')
-                    ->visible(fn () => auth()->user()->can('network.manage') && ! app(Tenancy::class)->viewingAllOrganizations())
+                    ->visible(fn () => auth()->user()->can('network.manage'))
                     ->schema(Forms::cluster())
                     ->action(function (array $data) {
                         $cluster = app(Clusters::class)->add(auth()->user(), $data);

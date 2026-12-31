@@ -72,7 +72,7 @@ class ChecklistIndex extends Component implements HasActions, HasSchemas, HasTab
             ])
             ->headerActions([
                 Action::make('start')->label('Start checklist')
-                    ->visible(fn () => auth()->user()->can('checklists.manage') && ! app(Tenancy::class)->viewingAllOrganizations())
+                    ->visible(fn () => auth()->user()->can('checklists.manage'))
                     ->schema([
                         Select::make('template_id')->label('Checklist')->required()->live()
                             ->options(fn () => ChecklistTemplate::active()->where(fn ($q) => $q->whereNull('organization_id')->orWhere('organization_id', app(Tenancy::class)->organization()->getKey()))

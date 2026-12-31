@@ -12,7 +12,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Saves, renames and deletes a company's named column mappings. A name is unique among the mappings of one record
- * type, case aside, and saving under a name the type already has replaces that mapping's columns. Each needs
+ * type, case aside, and saving under a name the type already has replaces that mapping's columns and default values. Each needs
  * imports.run and is logged on the mapping.
  */
 final class ImportMappings
@@ -20,10 +20,11 @@ final class ImportMappings
     /**
      * @param  list<string>  $headers  the file's headers, in order
      * @param  list<?string>  $columns  the field each column goes to by its position (a key of RecordTypes::fields()), null to leave it out
+     * @param  array<string, ?string>  $defaults  the value set for each field no column goes to, by field
      *
-     * @throws ValidationException when the name or a field is refused
+     * @throws ValidationException when the name, a field or a value is refused
      */
-    public function save(?Actor $actor, string $recordType, string $name, array $headers, array $columns): ImportMapping
+    public function save(?Actor $actor, string $recordType, string $name, array $headers, array $columns, array $defaults = []): ImportMapping
     {
         Authorize::to($actor, 'imports.run');
         $name = trim($name);
@@ -35,10 +36,11 @@ final class ImportMappings
             'columns' => ['array', 'max:500'],
             'columns.*.field' => ['nullable', Rule::in(array_keys(RecordTypes::fields($recordType)))],
         ], ['columns.*.field.in' => 'Pick a field from the list for each column, or leave it out.'])->validate();
+        $defaults = ImportSpreadsheet::defaults($actor, $recordType, array_column($columns, 'field'), $defaults);
 
         $mapping = ImportMapping::query()->where('record_type', $recordType)->where('name', $name)->first()
             ?? (new ImportMapping)->forceFill(['record_type' => $recordType, 'name' => $name]);
-        $mapping->forceFill(['columns' => $columns])->save();
+        $mapping->forceFill(['columns' => $columns, 'defaults' => $defaults === [] ? null : $defaults])->save();
 
         return $mapping;
     }

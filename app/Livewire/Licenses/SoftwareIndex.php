@@ -58,7 +58,7 @@ class SoftwareIndex extends Component implements HasActions, HasSchemas, HasTabl
             ])
             ->headerActions([
                 Action::make('create')->label('Add software')
-                    ->visible(fn () => auth()->user()->can('licenses.manage') && ! app(Tenancy::class)->viewingAllOrganizations())
+                    ->visible(fn () => auth()->user()->can('licenses.manage'))
                     ->schema(LicenseForm::software())
                     ->action(function (array $data) {
                         $software = app(Licenses::class)->addSoftware(auth()->user(), $data);
@@ -66,7 +66,7 @@ class SoftwareIndex extends Component implements HasActions, HasSchemas, HasTabl
                     }),
             ])
             ->emptyStateHeading('No software yet')
-            ->emptyStateDescription('Add each product this client uses, then the licenses bought for it and who has a seat.');
+            ->emptyStateDescription(fn () => 'Add each product '.(app(Tenancy::class)->tenant()->managesClients() ? 'this client uses' : 'your company uses').', then the licenses bought for it and who has a seat.');
     }
 
     public function render(): View

@@ -39,7 +39,7 @@ class CircuitMapPage extends Component implements HasActions, HasSchemas
     }
 
     /**
-     * Keeps where locations were dragged to.
+     * Keeps where locations and clouds were dragged to.
      *
      * @param  array<string, mixed>  $positions
      */
@@ -53,7 +53,7 @@ class CircuitMapPage extends Component implements HasActions, HasSchemas
         return Action::make('reset')->label('Reset layout')->color('gray')
             ->visible(fn () => $this->canPlace() && $this->view === 'schematic')
             ->requiresConfirmation()->modalHeading('Reset the layout?')
-            ->modalDescription('Every location goes back to where the automatic layout puts it, for everyone in this client.')
+            ->modalDescription(fn () => 'Every location and cloud goes back to where the automatic layout puts it, for '.$this->everyone().'.')
             ->modalSubmitActionLabel('Reset')
             ->action(function () {
                 app(CircuitMaps::class)->reset(auth()->user());
@@ -62,9 +62,15 @@ class CircuitMapPage extends Component implements HasActions, HasSchemas
             });
     }
 
+    /** Who shares the layout. */
+    private function everyone(): string
+    {
+        return app(Tenancy::class)->tenant()->managesClients() ? 'everyone in this client' : 'everyone in your company';
+    }
+
     public function canPlace(): bool
     {
-        return auth()->user()->can('network.manage') && ! app(Tenancy::class)->viewingAllOrganizations();
+        return auth()->user()->can('network.manage');
     }
 
     public function render(MapProvider $maps): View
@@ -75,7 +81,7 @@ class CircuitMapPage extends Component implements HasActions, HasSchemas
                 'canPlace' => $this->canPlace(),
                 'map' => $maps->enabled() ? $maps->browserConfig(request()) : null,
             ],
-            'allClients' => app(Tenancy::class)->viewingAllOrganizations(),
+            'everyone' => $this->everyone(),
         ]);
     }
 }

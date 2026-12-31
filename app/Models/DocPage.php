@@ -5,7 +5,8 @@ namespace App\Models;
 use App\Audit\Audited;
 use App\Docs\PageAdditions;
 use App\Models\Concerns\HasPublicId;
-use App\Tenancy\Concerns\BelongsToOrganization;
+use App\Tenancy\Concerns\ReadableInClients;
+use App\Tenancy\OrganizationScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -13,15 +14,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * A documentation page. Pages nest; a page with children is the
- * folder. Saved through App\Docs\SavePage so every save leaves a revision. Archived, never deleted. Columns a package
+ * A documentation page. Pages nest within one space, and a page's space is always its parent's. Saved through App\Docs\SavePage so every save leaves a revision. Archived, never deleted. Columns a package
  * adds to doc_pages are cast as it says (PageAdditions::columns) and written by the package, never through fill().
  */
 class DocPage extends Model
 {
     use Audited;
-    use BelongsToOrganization;
     use HasPublicId;
+    use ReadableInClients;
 
     public const PUBLIC_ID_PREFIX = 'doc';
 
@@ -34,11 +34,11 @@ class DocPage extends Model
     protected $fillable = ['title', 'body', 'sort'];
 
     /** As the column defaults, so a new page's audit entries read false rather than nothing. */
-    protected $attributes = ['pinned' => false];
+    protected $attributes = ['pinned' => false, 'archived_with_space' => false];
 
     protected function casts(): array
     {
-        return ['archived_at' => 'datetime', 'pinned' => 'boolean', 'sort' => 'integer', ...app(PageAdditions::class)->columnCasts()];
+        return ['archived_at' => 'datetime', 'archived_with_space' => 'boolean', 'pinned' => 'boolean', 'sort' => 'integer', 'position' => 'integer', ...app(PageAdditions::class)->columnCasts()];
     }
 
     /** @return BelongsTo<DocPage, $this> */
@@ -47,16 +47,22 @@ class DocPage extends Model
         return $this->belongsTo(DocPage::class, 'parent_id');
     }
 
-    /** @return BelongsTo<DocFolder, $this> null is the top level */
-    public function folder(): BelongsTo
+    /** @return BelongsTo<DocSpace, $this> */
+    public function space(): BelongsTo
     {
-        return $this->belongsTo(DocFolder::class, 'folder_id');
+        return $this->belongsTo(DocSpace::class, 'space_id');
+    }
+
+    /** Whether this is the home page of a space. */
+    public function isHome(): bool
+    {
+        return $this->exists && DocSpace::withoutGlobalScope(OrganizationScope::class)->where('home_page_id', $this->getKey())->exists();
     }
 
     /** @return HasMany<DocPage, $this> */
     public function children(): HasMany
     {
-        return $this->hasMany(DocPage::class, 'parent_id')->orderBy('sort')->orderBy('title');
+        return $this->hasMany(DocPage::class, 'parent_id')->orderBy('position')->orderBy('title');
     }
 
     /** @return HasMany<DocPageRevision, $this> */
@@ -108,14 +114,15 @@ class DocPage extends Model
     }
 
     /**
-     * Every active page of the current client as a tree, top level first, A to Z at every level. `sort` is not the
-     * tree's order.
+     * Every active page of $space, or of every space in view when null, as a tree, top level first, each level by
+     * `position`, then title. `sort` is not the tree's order.
      *
      * @return Collection<int, DocPage>
      */
-    public static function tree(bool $withArchived = false): Collection
+    public static function tree(bool $withArchived = false, ?DocSpace $space = null): Collection
     {
-        $pages = static::query()->when(! $withArchived, fn ($q) => $q->active())->orderBy('title')->get(['id', 'public_id', 'organization_id', 'parent_id', 'folder_id', 'title', 'sort', 'archived_at', ...app(PageAdditions::class)->listColumns()]);
+        $pages = static::query()->when(! $withArchived, fn ($q) => $q->active())
+            ->when($space !== null, fn ($q) => $q->where('space_id', $space->getKey()))->orderBy('position')->orderBy('title')->get(['id', 'public_id', 'organization_id', 'space_id', 'parent_id', 'title', 'sort', 'position', 'archived_at', ...app(PageAdditions::class)->listColumns()]);
         $byParent = $pages->groupBy(fn (DocPage $p) => $p->parent_id ?? 0);
         $attach = function (DocPage $page) use (&$attach, $byParent) {
             $page->setRelation('children', ($byParent[$page->getKey()] ?? new Collection)->each($attach)->values());

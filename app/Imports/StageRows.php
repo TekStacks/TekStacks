@@ -25,8 +25,9 @@ use Illuminate\Support\Facades\Validator;
  * linked the row's ids to is matched first, and a value someone rejected for a record is left out while the file sends
  * it unchanged; neither link nor memory is written. A row equal to one of the type's CSV template sample rows is not
  * kept and is counted skipped. Rows that repeat another row's
- * key or record, or share its name, are flagged with each other's row numbers. A blank cell is no value. Secret values
- * are kept encrypted. Finishes the queued batch it is given, logged once, with its counts and its invalid rows with
+ * key or record, or share its name, are flagged with each other's row numbers. A blank cell is no value, nor is an
+ * Employee cell whose email no employee of the client has. Secret values are kept encrypted. A value set for the import counts as the row's own when it is matched, is kept on a row that adds
+ * a record and is never proposed for a record that exists. Finishes the queued batch it is given, logged once, with its counts and its invalid rows with
  * why. Needs imports.run.
  */
 final class StageRows
@@ -46,6 +47,7 @@ final class StageRows
         $type = RecordTypes::get($recordType);
         $fields = RecordTypes::fields($recordType);
         $checkboxes = RecordTypes::checkboxes($recordType);
+        $defaults = $batch->defaults ?? [];
 
         $staged = [];
         $read = 0;
@@ -64,9 +66,11 @@ final class StageRows
 
                 continue;
             }
-            $staged[$line] = ['row' => $line, 'values' => $values, ...$this->evaluate($recordType, $values, $batch->match_on)];
+            $taken = RecordTypes::defaultsFor($recordType, $defaults, $values + $defaults);
+            $reading = $this->evaluate($actor, $recordType, $values, $batch->match_on, defaults: $taken);
+            $staged[$line] = ['row' => $line, ...$reading, 'values' => self::withDefaults($values, $taken, $reading)];
         }
-        $flags = self::flagsOf($recordType, $batch->match_on, array_map(fn (array $row) => [$row['values'], $row['record_id']], $staged));
+        $flags = self::flagsOf($recordType, $batch->match_on, array_map(fn (array $row) => [$row['values'] + $defaults, $row['record_id']], $staged));
 
         $counts = ['new' => 0, 'changed' => 0, 'unchanged' => 0, 'conflict' => 0, ...($skipped > 0 ? ['skipped' => $skipped] : [])];
         $refused = [];
@@ -105,22 +109,29 @@ final class StageRows
     }
 
     /**
-     * How a row reads with the values given: invalid with why, else matched to its records and diffed against the one it
-     * changes (the one picked among several), or new when it matches none or is to be created as new. A pick that is no
+     * How a row reads with the values given: invalid with why, as is one leaving its record without something it needs,
+     * else matched to its records and diffed against the one it changes (the one picked among several), or new when it matches none or is to be created as new. A pick that is no
      * longer among the records it matches is dropped. A record the source linked the row's ids to is its one match, before
      * the type's keys. A field someone rejected for the record, while the file sends it unchanged, is left out (a new row
      * whose every value was rejected reads unchanged). On a record picked among several, an identifier the file gives
      * that another of them holds is left out, unless the person typed it. A record among those excluded is never matched.
+     * Equipment a row adds is invalid without a custom field its type requires, and so is equipment that exists once the
+     * person types another type or chooses the imported one, unless they keep the record's.
      *
+     * @param  ?Actor  $actor  who filled the values in, or null for the system
      * @param  array<string, string>  $values  the row's values, secret ones as they read
      * @param  list<string>  $typed  the fields whose value the person typed
      * @param  list<int>  $exclude  the keys of records the row may not match
+     * @param  array<string, string>  $defaults  the values set for fields the file has no column for
+     * @param  array<string, string>  $choices  "existing" or "imported" for each field a choice is made for
      * @return array{status: string, reason: ?string, errors: array<string, string>, record_id: ?int, candidates: ?list<int>, changes: ?array<string, array{old: ?string, new: ?string}>, proposed: ?list<array{0: string, 1: string}>, picked_id: ?int, as_new: bool}
      *
      * @internal
      */
-    public function evaluate(string $recordType, array $values, ?string $matchOn, ?int $picked = null, bool $asNew = false, array $typed = [], array $exclude = []): array
+    public function evaluate(?Actor $actor, string $recordType, array $values, ?string $matchOn, ?int $picked = null, bool $asNew = false, array $typed = [], array $exclude = [], array $defaults = [], array $choices = []): array
     {
+        $defaults = array_diff_key($defaults, $values);
+        $values += $defaults;
         $type = RecordTypes::get($recordType);
         $keys = $matchOn === null ? $type['keys'] : [$matchOn];
         $fields = RecordTypes::fields($recordType);
@@ -135,6 +146,11 @@ final class StageRows
 
             return ['status' => 'invalid', 'reason' => reset($errors), 'errors' => $errors, ...$none];
         }
+        $employees = EmployeeCells::of($recordType, $actor);
+        if (($errors = $employees->refused($values)) !== []) {
+            return ['status' => 'invalid', 'reason' => reset($errors), 'errors' => $errors, ...$none];
+        }
+        $values = $employees->read($values);
 
         $sourceIds = self::sourceIds($type, $keys, $values);
         if ($sourceIds === [] && isset($values['name'])) {
@@ -165,8 +181,15 @@ final class StageRows
             $status === 'new' || $asNew => $add(),
             default => null,
         };
+        if ($record !== null) {
+            $changes = array_diff_key($changes, $defaults);
+        }
         if ($changes !== null && $changes !== []) {
             $changes = $this->unrejected($recordType, $record, $record === null ? (array_values($sourceIds)[0] ?? null) : null, $changes);
+        }
+        if ($changes !== null && $changes !== [] && isset($type['values']) && method_exists($type['values'], 'missing')
+            && ($errors = $type['values']::missing($changes, $record, $values)) !== []) {
+            return ['status' => 'invalid', 'reason' => reset($errors), 'errors' => $errors, ...$none];
         }
         if ($record !== null && count($candidates) > 1) {
             foreach (array_diff(array_intersect($keys, array_keys($changes)), $typed) as $key) {
@@ -184,11 +207,56 @@ final class StageRows
             $status = 'unchanged';
         }
 
-        return ['status' => $status, 'reason' => null, 'errors' => [], 'record_id' => $record?->getKey(),
+        $errors = [];
+        if ($recordType === 'assets' && isset($values['type']) && $changes !== null) {
+            $taken = ($choices['type'] ?? (in_array('type', $typed, true) ? 'imported' : null)) === 'imported';
+            $errors = match (true) {
+                $record === null => self::lacking($values, null),
+                $taken && isset($changes['type']) => self::lacking(array_diff_key($values, $defaults), $record),
+                default => [],
+            };
+        }
+
+        return ['status' => $errors === [] ? $status : 'invalid', 'reason' => $errors === [] ? null : reset($errors), 'errors' => $errors, 'record_id' => $record?->getKey(),
             'candidates' => $candidates !== [] ? array_map(fn (Model $record) => $record->getKey(), $candidates) : null,
             'changes' => $changes === null ? null : RecordTypes::seal($recordType, $changes),
             'proposed' => $changes !== null && isset($type['values']) && method_exists($type['values'], 'unlisted') ? $type['values']::unlisted($changes) : null,
             'picked_id' => $chosen?->getKey(), 'as_new' => $asNew];
+    }
+
+    /**
+     * Why equipment would lack a custom field its type requires, by field: the row gives no value and the record holds none.
+     *
+     * @param  array<string, string>  $values
+     * @return array<string, string>
+     */
+    private static function lacking(array $values, ?Model $record): array
+    {
+        $errors = [];
+        foreach (RecordTypes::requiredOfType($values['type']) as $field) {
+            if (! isset($values[$field]) && ($record === null || blank(RecordTypes::current('assets', $record, $field, [])))) {
+                $errors[$field] = RecordTypes::fields('assets')[$field]." is required for {$values['type']}.";
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * A row's values with those set for the import on a row that adds a record, as the row was read.
+     *
+     * @param  array<string, ?string>  $values  the values the file gives
+     * @param  array<string, string>  $defaults
+     * @param  array{status: string, record_id: ?int, as_new: bool}  $read  what evaluate() gives for the row
+     * @return array<string, ?string>
+     *
+     * @internal
+     */
+    public static function withDefaults(array $values, array $defaults, array $read): array
+    {
+        $adds = $read['record_id'] === null && ($read['status'] !== 'conflict' || $read['as_new']);
+
+        return $adds ? $values + $defaults : $values;
     }
 
     /**
@@ -248,7 +316,7 @@ final class StageRows
     {
         $rows = ImportRow::query()->where('import_batch_id', $batch->getKey())->get(['id', 'row', 'values', 'edits', 'record_id', 'flags', 'skipped'])->keyBy('row');
         $kept = $rows->reject(fn (ImportRow $row) => $row->skipped);
-        $flags = self::flagsOf($batch->record_type, $batch->match_on, $kept->map(fn (ImportRow $row) => [$row->effective(), $row->record_id])->all()) + $rows->map(fn () => null)->all();
+        $flags = self::flagsOf($batch->record_type, $batch->match_on, $kept->map(fn (ImportRow $row) => [ReviewImportRow::carried($row, $batch), $row->record_id])->all()) + $rows->map(fn () => null)->all();
         foreach ($rows as $line => $row) {
             if ($row->flags !== $flags[$line]) {
                 ImportRow::query()->whereKey($row->getKey())->update(['flags' => self::json($flags[$line])]);

@@ -85,16 +85,13 @@ class EmployeeIndex extends Component implements HasActions, HasSchemas, HasTabl
 
     public function table(Table $table): Table
     {
-        $canManage = fn () => auth()->user()->can('create', Employee::class) && ! app(Tenancy::class)->viewingAllOrganizations();
+        $canManage = fn () => auth()->user()->can('create', Employee::class);
 
         return $table
-            ->query(Employee::query()->with(['organization', 'department', 'location']))
-            ->description(fn () => app(Tenancy::class)->viewingAllOrganizations() ? 'Every client. Pick one in the switcher to add employees.' : null)
+            ->query(Employee::query()->with(['department', 'location']))
             ->defaultSort('name')
             ->recordUrl(fn (Employee $employee) => route('employees.show', $employee))
             ->columns([
-                TextColumn::make('organization.name')->label('Client')->sortable()
-                    ->visible(fn () => app(Tenancy::class)->viewingAllOrganizations()),
                 TextColumn::make('name')->searchable()->sortable(),
                 TextColumn::make('email')->searchable(['email', 'former_email'])->sortable()->placeholder('No email')
                     // A leaver whose email was released for someone new shows the address they had.
@@ -123,7 +120,7 @@ class EmployeeIndex extends Component implements HasActions, HasSchemas, HasTabl
             ])
             ->headerActions([
                 Action::make('import')->label('Import CSV')->color('gray')
-                    ->visible(fn () => auth()->user()->can('imports.run') && ! app(Tenancy::class)->viewingAllOrganizations())
+                    ->visible(fn () => auth()->user()->can('imports.run'))
                     ->url(fn () => route('incoming.index', ['records' => 'employees'])),
                 Action::make('create')->label('Add employee')
                     ->visible($canManage)

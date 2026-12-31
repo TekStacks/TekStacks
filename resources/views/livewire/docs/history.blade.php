@@ -1,5 +1,5 @@
 <div>
-<x-docs.layout :page="$page">
+<x-docs.layout drag :page="$page">
 <div class="space-y-6">
     <div>
         <a href="{{ route('docs.show', $page) }}" class="text-sm text-gray-600 hover:underline dark:text-gray-400">{{ $page->title }}</a>
@@ -26,7 +26,7 @@
         <div class="lg:col-span-2">
             @if ($shown)
                 <div class="mb-3 flex items-center justify-between gap-4">
-                    <h2 class="text-lg font-semibold">{{ $shown->title }}</h2>
+                    <x-heading :level="2" :title="$shown->title" flush />
                     @can('docs.manage')
                         @unless ($revisions->first()?->is($shown))
                             {{ ($this->restoreAction)(['revision' => $shown->public_id]) }}
@@ -34,7 +34,7 @@
                     @endcan
                 </div>
                 <article class="prose max-w-none rounded-xl bg-white p-6 shadow-xs dark:prose-invert dark:bg-gray-800">
-                    {{ \App\Docs\Markdown::render($shown->body, imagePlaceholders: true) }}
+                    {{ \App\Docs\Markdown::render($shown->body, imagePlaceholders: true, reference: \App\Docs\References::resolverFor($page)) }}
                 </article>
             @else
                 <p class="text-sm text-gray-600 dark:text-gray-400">Pick a version to see it.</p>

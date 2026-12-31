@@ -20,7 +20,7 @@
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800" wire:key="license-{{ $license->public_id }}">
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <h2 class="font-semibold text-gray-800 dark:text-gray-100">{{ $license->name ?: $license->kindLabel() }}</h2>
+                    <x-heading :level="2" :title="$license->name ?: $license->kindLabel()" flush />
                     <p class="mt-1 flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
                         <span>{{ $license->kindLabel() }}</span>
                         <span @class(['font-medium text-red-600 dark:text-red-400' => $license->isOverAllocated()])>{{ $license->seatLine() }} seats</span>
@@ -92,7 +92,7 @@
             @endif
 
             <div class="mt-5 flex items-center justify-between gap-2">
-                <h3 class="text-xs font-semibold text-gray-500 dark:text-gray-400">Seats</h3>
+                <x-heading :level="3" title="Seats" flush />
                 @if ($license->status === 'active')
                     {{ ($this->assignSeatAction)(['license' => $license->public_id]) }}
                 @endif

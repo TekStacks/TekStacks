@@ -1,6 +1,6 @@
 <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
     <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Checklists</h2>
+        <x-heading :level="2" title="Checklists" flush />
         {{ $this->startChecklistAction }}
     </div>
     @if ($checklists->isEmpty())

@@ -5,14 +5,14 @@
 
     @if (! $available)
         <div class="max-w-2xl rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-            <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-100">The Vault is not on your plan</h2>
+            <x-heading :level="2" title="The Vault is not on your plan" flush />
             <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">See Billing for the plans that include it.</p>
         </div>
     @else
         <section class="max-w-3xl space-y-3 rounded-xl bg-white p-6 text-sm text-gray-700 shadow-xs dark:bg-gray-800 dark:text-gray-300">
-            <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-100">What it is for</h2>
+            <x-heading :level="2" title="What it is for" flush />
             <p><strong>The Vault is not a password manager.</strong> It holds the one-off secrets that belong to your own equipment and systems: a BIOS or local administrator password, an SSH key, a certificate for a piece of equipment, the token a server uses to reach your code. Keep logins to websites and online services in a password manager.</p>
-            <h2 class="pt-2 text-lg font-semibold text-gray-800 dark:text-gray-100">How it is protected</h2>
+            <x-heading :level="2" title="How it is protected" flush class="pt-2" />
             <ul class="list-disc space-y-1 pl-5">
                 @foreach ($wording->protection() as $point)
                     <li>{{ $point }}</li>

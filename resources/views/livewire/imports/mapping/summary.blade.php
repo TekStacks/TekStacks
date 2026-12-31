@@ -1,4 +1,4 @@
-{{-- What the mapping comes to: what stops the import, else what is mapped and what rows are matched on, then the fields every row and each new record needs, and the column each comes from. --}}
+{{-- What the mapping comes to: what stops the import, else what is mapped and what rows are matched on, then the fields every row and each new record needs, and the column or the default value each comes from. --}}
 <div role="status" class="space-y-2 border-t border-gray-200 bg-white px-3 py-3 text-sm md:px-4 dark:border-gray-700/60 dark:bg-gray-800">
     @if ($problem !== null)
         <p class="flex items-start gap-2 font-medium text-red-700 dark:text-red-400">
@@ -21,20 +21,14 @@
                 @foreach ($group as $field)
                     <span @class([
                         'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium',
-                        'bg-green-500/20 text-green-700 dark:text-green-400' => $field['columns'] !== null,
-                        'bg-amber-500/20 text-amber-800 dark:text-amber-300' => $field['columns'] === null,
+                        'bg-green-500/20 text-green-700 dark:text-green-400' => $field['from'] !== null,
+                        'bg-amber-500/20 text-amber-800 dark:text-amber-300' => $field['from'] === null,
                     ])>
-                        <x-filament::icon :icon="$field['columns'] === null ? 'heroicon-m-exclamation-triangle' : 'heroicon-m-check-circle'" class="size-4" />
-                        {{ $field['label'] }}: {{ $field['columns'] ?? 'no column' }}
+                        <x-filament::icon :icon="$field['from'] === null ? 'heroicon-m-exclamation-triangle' : 'heroicon-m-check-circle'" class="size-4" />
+                        {{ $field['label'] }}: {{ $field['from'] ?? 'no column' }}
                     </span>
                 @endforeach
             </div>
         @endif
     @endforeach
-    @if ($needs !== null)
-        <p class="flex items-start gap-2 text-amber-800 dark:text-amber-300">
-            <x-filament::icon icon="heroicon-m-exclamation-triangle" class="mt-0.5 size-4 shrink-0" />
-            <span>{{ $needs }}</span>
-        </p>
-    @endif
 </div>

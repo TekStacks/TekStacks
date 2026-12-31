@@ -11,7 +11,6 @@ use App\Network\NetworkForms;
 use App\Network\Placement;
 use App\Network\Subnets;
 use App\Tenancy\OrganizationScope;
-use App\Tenancy\Tenancy;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Notifications\Notification;
@@ -69,7 +68,7 @@ class SubnetIndex extends Component implements HasActions, HasSchemas, HasTable
             ])
             ->headerActions([
                 Action::make('create')->label('Add subnet')->modalWidth('2xl')
-                    ->visible(fn () => auth()->user()->can('network.manage') && ! app(Tenancy::class)->viewingAllOrganizations())
+                    ->visible(fn () => auth()->user()->can('network.manage'))
                     ->schema(NetworkForms::subnet())
                     ->action(function (array $data) {
                         $subnet = app(Subnets::class)->add(auth()->user(), $data);

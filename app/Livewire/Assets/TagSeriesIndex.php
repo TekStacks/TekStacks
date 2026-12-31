@@ -104,7 +104,6 @@ class TagSeriesIndex extends Component implements HasActions, HasSchemas, HasTab
             ])
             ->headerActions([
                 Action::make('create')->label('New series')
-                    ->visible(fn () => ! app(Tenancy::class)->viewingAllOrganizations())
                     ->schema(self::fields())
                     ->action(function (array $data) {
                         app(TagSeries::class)->save(auth()->user(), null, $data);

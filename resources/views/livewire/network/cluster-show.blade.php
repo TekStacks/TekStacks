@@ -19,7 +19,7 @@
 
     <div class="grid gap-6 lg:grid-cols-3">
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800 lg:col-span-2">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Capacity</h2>
+            <x-heading :level="2" title="Capacity" flush />
             <dl class="mt-3 grid gap-4 sm:grid-cols-2">
                 <div>
                     <dt class="text-xs text-gray-500">vCPUs given to virtual machines</dt>
@@ -52,7 +52,7 @@
         </section>
 
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Management</h2>
+            <x-heading :level="2" title="Management" flush />
             <p class="mt-3 text-sm">
                 @if (filled($cluster->management_url) && preg_match('#^https?://#i', $cluster->management_url))
                     <a href="{{ $cluster->management_url }}" target="_blank" rel="noopener noreferrer" class="break-all font-medium hover:underline">{{ $cluster->management_url }}</a>
@@ -64,7 +64,7 @@
     </div>
 
     <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-        <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Hosts</h2>
+        <x-heading :level="2" title="Hosts" flush />
         @if ($hosts->isEmpty())
             <p class="mt-3 text-sm text-gray-500">No hosts yet. Set a hypervisor on a server or storage, then add it here.</p>
         @else
@@ -89,7 +89,7 @@
 
     <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
         <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Virtual machines</h2>
+            <x-heading :level="2" title="Virtual machines" flush />
             <a href="{{ route('network.vms', ['filters' => ['cluster' => ['value' => $cluster->public_id]]]) }}" class="text-sm text-gray-600 hover:underline dark:text-gray-400">In the list</a>
         </div>
         @include('livewire.network.partials.machine-list', ['machines' => $machines, 'empty' => 'No virtual machines in this cluster yet.', 'showHost' => true])

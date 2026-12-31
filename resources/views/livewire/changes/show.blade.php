@@ -24,7 +24,7 @@
     <div class="grid gap-6 lg:grid-cols-3">
         <div class="space-y-6 lg:col-span-2">
             <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Why</h2>
+                <x-heading :level="2" title="Why" flush />
                 <p class="mt-2 whitespace-pre-line text-gray-800 dark:text-gray-100">{{ $change->reason }}</p>
             </section>
 
@@ -36,7 +36,7 @@
 
             @if (filled($change->rollback))
                 <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                    <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">How to undo it</h2>
+                    <x-heading :level="2" title="How to undo it" flush />
                     <p class="mt-2 whitespace-pre-line">{{ $change->rollback }}</p>
                 </section>
             @endif
@@ -44,7 +44,7 @@
 
         <div class="space-y-6">
             <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">What it touched</h2>
+                <x-heading :level="2" title="What it touched" flush />
                 @if ($change->targets->isEmpty())
                     <p class="mt-3 text-sm text-gray-500">Nothing listed.</p>
                 @else
@@ -65,7 +65,7 @@
 
             @if ($configCopies->isNotEmpty())
                 <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                    <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Config copies</h2>
+                    <x-heading :level="2" title="Config copies" flush />
                     <ul class="mt-3 space-y-1 text-sm">
                         @foreach ($configCopies as $copy)
                             <li>{{ ucfirst($copy->change_role) }}: @if ($copy->asset)<a class="font-medium hover:underline" href="{{ route('assets.show', $copy->asset) }}">{{ $copy->asset->asset_tag ?: $copy->asset->displayName() }}</a>@endif <span class="text-gray-500">{{ $copy->created_at->local()->toDayDateTimeString() }}</span></li>
@@ -76,7 +76,7 @@
 
             @if ($change->files->isNotEmpty())
                 <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                    <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Files</h2>
+                    <x-heading :level="2" title="Files" flush />
                     <ul class="mt-3 space-y-2 text-sm">
                         @foreach ($change->files as $attached)
                             <li>

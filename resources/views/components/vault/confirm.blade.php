@@ -3,7 +3,7 @@
     {{-- Its own focus trap pauses an open Filament modal's, which otherwise keeps the keyboard in the modal
          beneath. --}}
     <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-gray-800" x-on:click.outside="close()" x-trap="open">
-        <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-100">Confirm it is you</h2>
+        <x-heading :level="2" title="Confirm it is you" flush />
         <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">Secrets show only after a recent check. It lasts 15 minutes.</p>
         @if ($password)
             <form class="mt-4 space-y-3" x-on:submit.prevent="withPassword()">

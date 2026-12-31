@@ -2,6 +2,7 @@
 
 namespace App\Search;
 
+use App\Docs\PagePlaces;
 use App\Features\Feature;
 use App\Models\Asset;
 use App\Models\Change;
@@ -26,6 +27,8 @@ use App\Models\Vlan;
 use App\Models\WarrantyContract;
 use App\Tenancy\Tenancy;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Collection as BaseCollection;
 use Illuminate\Support\Facades\Route;
 
 /**
@@ -70,10 +73,8 @@ class GlobalSearch
                 ->orderBy('name')->get()->map(fn (Location $l) => [
                     'label' => $l->name, 'detail' => $l->archived_at ? 'Archived' : null, 'url' => route('locations.show', $l),
                 ]) : null,
-            'Documentation' => $user->can('docs.view') && app(Tenancy::class)->tenant()->hasFeature(Feature::Documentation) ? fn () => $matching(DocPage::active(), ['title', 'body'])
-                ->orderBy('title')->get(['id', 'public_id', 'title', 'body', 'updated_at'])->map(fn (DocPage $p) => [
-                    'label' => $p->title, 'detail' => 'Updated '.$p->updated_at->local()->toFormattedDateString(), 'url' => route('docs.show', $p),
-                ]) : null,
+            'Documentation' => $user->can('docs.view') && app(Tenancy::class)->tenant()->hasFeature(Feature::Documentation) ? fn () => self::pages($matching(DocPage::active(), ['title', 'body'])
+                ->orderBy('title')->get(['id', 'public_id', 'space_id', 'parent_id', 'title', 'updated_at'])) : null,
             // Everyone sees the company's links.
             'Links' => fn () => $matching(Link::active(), ['name', 'url', 'category', 'notes'])->orderBy('name')->get()
                 ->map(fn (Link $l) => ['label' => $l->name, 'detail' => implode(' · ', array_filter([$l->category, $l->host()])) ?: null, 'url' => route('links.index', ['tableSearch' => $l->name])]),
@@ -91,7 +92,7 @@ class GlobalSearch
                 ->map(fn (Subnet $s) => ['label' => $s->network.' '.$s->name, 'detail' => 'Subnet', 'url' => route('network.subnets.show', $s)])
                 ->concat($matching(IpAddress::query()->with('subnet'), ['address', 'hostname', 'holder'])->orderBy('packed')->get()
                     ->map(fn (IpAddress $ip) => ['label' => $ip->address.($ip->hostname ? ' '.$ip->hostname : ''), 'detail' => 'Address in '.$ip->subnet->network, 'url' => route('network.subnets.show', $ip->subnet)]))
-                ->concat(Circuit::query()->with('vendor')->where(fn (Builder $q) => $q->where('circuit_id', 'like', $like)->orWhere('account_number', 'like', $like)
+                ->concat(Circuit::query()->with(['vendor', 'aLocation', 'aAsset.location', 'zLocation', 'zAsset.location', 'privateNetwork'])->where(fn (Builder $q) => $q->where('circuit_id', 'like', $like)->orWhere('account_number', 'like', $like)
                     ->orWhereHas('vendor', fn (Builder $v) => $v->where('name', 'like', $like)))->limit(self::PER_GROUP)->get()
                     ->map(fn (Circuit $c) => ['label' => $c->label(), 'detail' => 'Circuit · '.$c->endName('a').' to '.$c->endName('z'), 'url' => route('network.circuits.show', $c)]))
                 ->concat($matching(Vlan::query(), ['name', 'number'])->orderBy('number')->get()
@@ -137,5 +138,18 @@ class GlobalSearch
         return collect($groups)->filter()
             ->map(fn ($search, $title) => ['title' => $title, 'results' => $search()->values()->all()])
             ->filter(fn ($group) => $group['results'] !== [])->values()->all();
+    }
+
+    /**
+     * @param  Collection<int, DocPage>  $pages
+     * @return BaseCollection<int, array{label: string, detail: ?string, url: string}>
+     */
+    private static function pages(Collection $pages): BaseCollection
+    {
+        $places = PagePlaces::of($pages);
+
+        return $pages->map(fn (DocPage $p) => [
+            'label' => $p->title, 'detail' => $places[$p->getKey()].' · updated '.$p->updated_at->local()->toFormattedDateString(), 'url' => route('docs.show', $p),
+        ]);
     }
 }

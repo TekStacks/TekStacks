@@ -7,7 +7,7 @@
 @endphp
 @if ($pages->isNotEmpty())
     <section {{ $attributes->merge(['class' => 'rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800']) }}>
-        <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Documented in</h2>
+        <x-heading :level="2" title="Documented in" flush />
         <ul class="mt-3 space-y-1 text-sm">
             @foreach ($pages as $page)
                 <li><a href="{{ route('docs.show', $page) }}" class="hover:underline">{{ $page->title }}</a></li>

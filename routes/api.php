@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\ChangeController;
 use App\Http\Controllers\Api\ChecklistController;
 use App\Http\Controllers\Api\ChecklistTemplateController;
 use App\Http\Controllers\Api\DocController;
+use App\Http\Controllers\Api\DocSpaceController;
 use App\Http\Controllers\Api\DocUploadRequestController;
 use App\Http\Controllers\Api\EmployeeController;
 use App\Http\Controllers\Api\EquipmentController;
@@ -167,6 +168,8 @@ ApiHost::routes(function () {
                 Route::get('/subnets/{subnet}/addresses/{address}', 'address');
                 Route::get('/circuits', 'circuits');
                 Route::get('/circuits/{circuit}', 'circuit');
+                Route::get('/private-networks', 'privateNetworks');
+                Route::get('/private-networks/{privateNetwork}', 'privateNetwork');
                 Route::get('/published-services', 'publishedServices');
                 Route::get('/published-services/{publishedService}', 'publishedService');
                 Route::get('/rooms', 'rooms');
@@ -203,6 +206,8 @@ ApiHost::routes(function () {
                 Route::post('/subnets/{subnet}/addresses/{address}/release', 'releaseAddress');
                 Route::post('/circuits', 'storeCircuit')->middleware('api.idempotent');
                 Route::patch('/circuits/{circuit}', 'updateCircuit');
+                Route::post('/private-networks', 'storePrivateNetwork')->middleware('api.idempotent');
+                Route::patch('/private-networks/{privateNetwork}', 'updatePrivateNetwork');
                 Route::post('/published-services', 'storePublishedService')->middleware('api.idempotent');
                 Route::patch('/published-services/{publishedService}', 'updatePublishedService');
                 Route::post('/rooms', 'storeRoom')->middleware('api.idempotent');
@@ -258,10 +263,17 @@ ApiHost::routes(function () {
             Route::post('/{link}/unarchive', 'unarchive')->middleware('api.allows:links.manage');
         });
 
-        // Before /docs/{doc}, which would match upload-requests.
+        // Before /docs/{doc}, which would match upload-requests and spaces.
         Route::controller(DocUploadRequestController::class)->prefix('docs/upload-requests')->group(function () {
             Route::post('/', 'store')->middleware(['api.allows:docs.manage,documentation', 'api.idempotent:60']);
             Route::get('/{upload_request}', 'show')->middleware('api.allows:docs.manage,documentation');
+        });
+        Route::controller(DocSpaceController::class)->prefix('docs/spaces')->group(function () {
+            Route::get('/', 'index')->middleware('api.allows:docs.view,documentation');
+            Route::post('/', 'store')->middleware(['api.allows:docs.manage,documentation', 'api.idempotent']);
+            Route::get('/{space}', 'show')->middleware('api.allows:docs.view,documentation');
+            Route::patch('/{space}', 'update')->middleware('api.allows:docs.manage,documentation');
+            Route::post('/{space}/archive', 'archive')->middleware('api.allows:docs.manage,documentation');
         });
         Route::controller(DocController::class)->prefix('docs')->group(function () {
             Route::get('/', 'index')->middleware('api.allows:docs.view,documentation');

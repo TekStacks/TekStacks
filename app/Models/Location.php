@@ -15,9 +15,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Where equipment lives and people work. Beyond its name it may have a street address, any number of labeled phone and
- * fax numbers (`phones`, a list of {label, number, kind}), a branch manager (one of the client's employees), notes and
- * custom field values, and one image, such as the front of the building. `phone`
- * and `fax` are read only: the number of the first entry of each kind.
+ * fax numbers (`phones`, a list of {label, number, kind}), notes and custom field values, and one image,
+ * such as the front of the building. `phone` and `fax` are read only: the number of the first entry of each kind.
  */
 class Location extends Model
 {
@@ -28,7 +27,7 @@ class Location extends Model
     use IsOrganizationList;
 
     /** What the location form and its write class take, besides the name. */
-    public const DETAILS = ['address_line1', 'address_line2', 'city', 'region', 'postal_code', 'country', 'latitude', 'longitude', 'phones', 'manager_employee_id', 'notes', 'custom'];
+    public const DETAILS = ['address_line1', 'address_line2', 'city', 'region', 'postal_code', 'country', 'latitude', 'longitude', 'phones', 'notes', 'custom'];
 
     /** The address fields the map lookup reads; changing any of them looks its coordinates up again. Address line 2 is not one. */
     public const ADDRESS = ['address_line1', 'city', 'region', 'postal_code', 'country'];
@@ -173,12 +172,6 @@ class Location extends Model
     public function imageFocus(): array
     {
         return [$this->image_focus_x ?? 50, $this->image_focus_y ?? 50];
-    }
-
-    /** @return BelongsTo<Employee, $this> */
-    public function manager(): BelongsTo
-    {
-        return $this->belongsTo(Employee::class, 'manager_employee_id')->withoutGlobalScope(OrganizationScope::class);
     }
 
     /** @return list<string> The address as lines a person reads: street, city line, country. */

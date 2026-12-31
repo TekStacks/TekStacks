@@ -38,6 +38,6 @@ trait TakesRecordPhotos
 
     protected function canAddPhotos(): bool
     {
-        return $this->canSeePhotos() && auth()->user()->can('files.manage') && ! app(Tenancy::class)->viewingAllOrganizations();
+        return $this->canSeePhotos() && auth()->user()->can('files.manage');
     }
 }

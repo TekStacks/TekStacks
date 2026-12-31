@@ -63,6 +63,12 @@ class Activity extends SpatieActivity
         }
     }
 
+    /** The kind of record the entry is about, null when TekStacks no longer has that kind, so the entry has no subject to load. */
+    public function getSubjectTypeAttribute(?string $type): ?string
+    {
+        return $type !== null && class_exists(Relation::getMorphedModel($type) ?? $type) ? $type : null;
+    }
+
     /** Who did it, as the activity log says it: "Dana Lee via Claude" for a person through their assistant. */
     public function actorLabel(): string
     {

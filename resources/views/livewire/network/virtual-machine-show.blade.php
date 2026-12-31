@@ -39,7 +39,7 @@
     <div class="grid gap-6 lg:grid-cols-3 [&>*]:min-w-0">
         <div class="space-y-6 lg:col-span-2">
             <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Details</h2>
+                <x-heading :level="2" title="Details" flush />
                 <dl class="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
                     @foreach ($details as [$label, $value])
                         <div>
@@ -55,7 +55,7 @@
 
             <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                    <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Addresses</h2>
+                    <x-heading :level="2" title="Addresses" flush />
                     {{ $this->addAddressAction }}
                 </div>
                 @if ($vm->addresses->isEmpty())
@@ -83,7 +83,7 @@
         </div>
 
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">History</h2>
+            <x-heading :level="2" title="History" flush />
             <ol class="mt-4 space-y-4">
                 @foreach ($history as $event)
                     <li class="border-l-2 border-gray-200 pl-3 dark:border-gray-700">

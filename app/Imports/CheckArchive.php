@@ -135,7 +135,7 @@ final class CheckArchive
         if (! is_array($manifest) || ! is_int($manifest['format_version'] ?? null)) {
             throw $unreadable;
         }
-        if ($manifest['format_version'] !== CompanyExport::FORMAT_VERSION) {
+        if ($manifest['format_version'] < 1 || $manifest['format_version'] > CompanyExport::FORMAT_VERSION) {
             throw new ImportRefused("This archive is in export format {$manifest['format_version']}, which this TekStacks cannot read. Update TekStacks, then import again.");
         }
         $entry = fn ($file) => is_array($file) && is_string($file['name'] ?? null)
@@ -216,7 +216,7 @@ final class CheckArchive
     private function report(ZipArchive $zip, array $members, array $manifest): ArchiveReport
     {
         $files = $manifest['files'];
-        $known = $this->schema->tables();
+        $known = $this->schema->importTables();
         $tables = $uploads = $ignoredTables = $ignoredColumns = [];
         foreach (array_column($files, 'name') as $name) {
             if (str_starts_with($name, 'files/')) {

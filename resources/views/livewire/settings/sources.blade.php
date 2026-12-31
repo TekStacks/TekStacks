@@ -8,7 +8,7 @@
         @foreach ($sources as $source)
             <div class="col-span-full flex flex-col rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800 xl:col-span-6 2xl:col-span-4">
                 <div class="grow">
-                    <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-100">{{ $source->name }}</h2>
+                    <x-heading :level="2" :title="$source->name" flush />
                     <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ $source->kind === 'file' ? 'Uploaded files, imported from Incoming updates.' : 'Syncs records from another tool.' }}</p>
                     @unless ($source->onPlan($tenant))
                         <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">Needs {{ $source->feature->label() }}, which is not on your plan. See Billing for the plans that include it. Its connections are kept but not synced.</p>
@@ -32,9 +32,10 @@
         @endforeach
     </div>
 
-    {{-- Deleting removes the row holding the focused button, so focus moves to the list. --}}
+    {{-- Deleting a connection or picking its client removes the focused button, so focus moves to the list. --}}
     <section aria-label="Connections" tabindex="-1" class="focus:outline-none" x-data
-        x-on:source-connection-deleted.window="setTimeout(() => $el.focus(), 100)">
+        x-on:source-connection-deleted.window="setTimeout(() => $el.focus(), 100)"
+        x-on:source-connection-client-picked.window="setTimeout(() => $el.focus(), 100)">
         {{ $this->table }}
     </section>
     <x-filament-actions::modals />

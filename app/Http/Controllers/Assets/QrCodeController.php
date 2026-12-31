@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Assets;
 
 use App\Audit\Audit;
 use App\Branding\CompanyLogo;
-use App\Http\Middleware\ResolveTenant;
 use App\Models\Asset;
 use App\Models\AssetShareCode;
 use App\Models\Organization;
@@ -13,6 +12,7 @@ use App\Models\User;
 use App\Notifications\Assets\FoundDeviceReported;
 use App\Tenancy\Tenancy;
 use App\Tenancy\TenantScope;
+use App\Tenancy\WorkingClient;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Notification;
@@ -54,9 +54,7 @@ class QrCodeController
         $asset = $this->asset($code);
 
         if (($user = $request->user()) instanceof User && $user->can('view', $asset)) {
-            if ((int) $asset->organization_id !== (int) app(Tenancy::class)->organization()->getKey() && $asset->tenant->managesClients()) {
-                $request->session()->put(ResolveTenant::SESSION_KEY, $asset->organization_id);
-            }
+            app(WorkingClient::class)->follow($request, $asset);
 
             return redirect()->route('assets.show', $asset);
         }
@@ -85,7 +83,7 @@ class QrCodeController
             'reward' => $request->boolean('reward'),
             'reward_text' => filled($request->query('reward_text')) ? mb_substr(trim((string) $request->query('reward_text')), 0, 200) : self::DEFAULT_REWARD,
         ];
-        $owner = $tenancy->viewingAllOrganizations() ? $tenancy->tenant()->name : $tenancy->organization()->name;
+        $owner = $tenancy->organization()->name;
 
         return self::page($tenancy->tenant(), $owner, $settings, self::SAMPLE, null, false, false, preview: true, noun: 'laptop');
     }

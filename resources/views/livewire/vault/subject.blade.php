@@ -2,7 +2,7 @@
     @if ($on)
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Secrets</h2>
+                <x-heading :level="2" title="Secrets" flush />
                 <div class="flex gap-2">
                     {{ $this->linkSecretAction }} {{ $this->addSecretAction }}
                     @if ($this->sealsInBrowser() && auth()->user()->can('secrets.manage'))

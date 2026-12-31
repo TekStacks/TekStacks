@@ -44,7 +44,7 @@
                         <x-filament::icon icon="heroicon-o-arrow-down-tray" class="mr-2 h-5 w-5" />Drop here to take it out of the rack
                     </div>
                 @endif
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Not in a rack yet</h2>
+                <x-heading :level="2" title="Not in a rack yet" flush />
                 @if (! $rack->location)
                     <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">Give this rack a location to see the equipment there that could go in it.</p>
                 @elseif ($unplaced->isEmpty())
@@ -66,7 +66,7 @@
                 @endif
             </section>
             <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Power</h2>
+                <x-heading :level="2" title="Power" flush />
                 @if ($power['circuits']->isEmpty())
                     <p class="mt-2 text-sm text-gray-800 dark:text-gray-100">Draws {{ number_format($power['draw']) }} W.</p>
                     <p class="mt-1 text-xs text-gray-500">No power circuit feeds a PDU or UPS in this rack yet. Add a power feed from a power circuit on the PDU's page to see the budget.</p>
@@ -93,7 +93,7 @@
             @if ($photos !== null)
                 <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
                     <div class="flex items-center justify-between gap-2">
-                        <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Photos</h2>
+                        <x-heading :level="2" title="Photos" flush />
                         @if ($canAddPhotos)
                             <div class="flex items-center gap-4">
                                 <span class="camera:hidden">{{ $this->phonePhotosAction }}</span>
@@ -130,7 +130,7 @@
                 </section>
             @endif
             <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">How it works</h2>
+                <x-heading :level="2" title="How it works" flush />
                 <p class="mt-2 text-sm">Equipment comes from your equipment list: add it there with this rack's location, then place it from here or from its own page, in its Network section. Click anything in the rack to open it.</p>
                 @if ($rack->notes)<p class="mt-3 whitespace-pre-line text-sm">{{ $rack->notes }}</p>@endif
             </section>

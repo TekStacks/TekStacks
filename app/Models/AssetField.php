@@ -7,6 +7,7 @@ use App\Assets\FieldKind;
 use App\Audit\Audited;
 use App\Models\Concerns\HasPublicId;
 use App\Tenancy\Concerns\BelongsToTenant;
+use App\Tenancy\OrganizationScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -42,6 +43,15 @@ class AssetField extends Model
         ];
     }
 
+    private bool $changesKind = false;
+
+    /** Sets another kind, for the next save. Any other change of kind is refused, so stored values keep their meaning. */
+    public function changeKind(FieldKind $kind): void
+    {
+        $this->changesKind = true;
+        $this->kind = $kind;
+    }
+
     protected static function booted(): void
     {
         static::creating(function (AssetField $field) {
@@ -56,9 +66,10 @@ class AssetField extends Model
         });
 
         static::updating(function (AssetField $field) {
-            if ($field->isDirty('key') || $field->isDirty('kind')) {
+            if ($field->isDirty('key') || ($field->isDirty('kind') && ! $field->changesKind)) {
                 throw new LogicException('A custom field keeps its key and kind; archive it and add a new one instead.');
             }
+            $field->changesKind = false;
         });
     }
 
@@ -92,14 +103,23 @@ class AssetField extends Model
         return $this->belongsToMany(AssetType::class);
     }
 
-    /** A stored value as a person reads it. */
+    /** A stored value as a person reads it. One entered while the field was of another kind reads as it did then. */
     public function display(mixed $value): ?string
     {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (is_string($value) && preg_match('/^'.Employee::PUBLIC_ID_PREFIX.'_\w+$/', $value)) {
+            $name = Employee::withoutGlobalScope(OrganizationScope::class)->where('public_id', $value)->value('name');
+
+            return $name ?? ($this->kind === FieldKind::Employee ? 'a removed record' : $value);
+        }
+
         return match (true) {
-            $value === null || $value === '' => null,
-            $this->kind === FieldKind::Boolean => $value ? 'Yes' : 'No',
-            $this->kind === FieldKind::Date => Carbon::parse($value)->toFormattedDateString(),
-            default => (string) $value,
+            is_bool($value), $this->kind === FieldKind::Boolean && in_array($value, [0, 1, '0', '1'], true) => $value ? 'Yes' : 'No',
+            $this->kind === FieldKind::Date && strtotime((string) $value) !== false => Carbon::parse($value)->toFormattedDateString(),
+            is_scalar($value) => (string) $value,
+            default => 'a removed record',
         };
     }
 }

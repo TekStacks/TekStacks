@@ -12,10 +12,12 @@ use App\Tenancy\OrganizationScope;
 use App\Tenancy\Tenancy;
 use App\Tenancy\TenantScope;
 use Illuminate\Console\Command;
+use Illuminate\Support\Collection;
 
 /**
  * The daily digest of waiting incoming updates (pending or failed): in each company with some, every active person with
- * incoming.review who has not turned it off gets one email counting them by source, across every client.
+ * incoming.review who has not turned it off gets one email counting them by source, across every client, and by client
+ * in a company that manages clients.
  */
 class DigestIncomingUpdates extends Command
 {
@@ -37,13 +39,18 @@ class DigestIncomingUpdates extends Command
         foreach ($tenants as $tenant) {
             $tenancy->run($tenant, function () use ($tenant, $tenancy, $sources, &$sent) {
                 $tenancy->useAllOrganizations();
-                $counts = IncomingUpdate::query()->whereIn('state', IncomingUpdate::OPEN)
-                    ->selectRaw('source, count(*) as waiting')->groupBy('source')->orderBy('source')->pluck('waiting', 'source')
-                    ->mapWithKeys(fn ($count, string $source) => [$sources->get($source)->name => (int) $count])->all();
+                $waiting = IncomingUpdate::query()->whereIn('state', IncomingUpdate::OPEN)->with('organization')
+                    ->selectRaw('organization_id, source, count(*) as waiting')->groupBy('organization_id', 'source')->orderBy('source')->get();
+                $bySource = fn (Collection $updates) => $updates->groupBy(fn (IncomingUpdate $update) => $sources->get($update->source)->name)
+                    ->map(fn (Collection $of) => (int) $of->sum('waiting'))->all();
+                $counts = $bySource($waiting);
+                $clients = ! $tenant->managesClients() ? [] : $waiting->groupBy('organization_id')
+                    ->map(fn (Collection $of) => ['client' => $of->first()->organization?->name, 'counts' => $bySource($of)])
+                    ->sortBy(fn (array $client) => [$client['client'] === null, mb_strtolower((string) $client['client'])])->values()->all();
 
                 User::query()->where('incoming_digest', true)->get()->filter(fn (User $user) => $user->isActive() && $user->can('incoming.review'))
-                    ->each(function (User $user) use ($counts, $tenant, &$sent) {
-                        $user->notify(new IncomingUpdatesWaiting($counts, $tenant));
+                    ->each(function (User $user) use ($counts, $clients, $tenant, &$sent) {
+                        $user->notify(new IncomingUpdatesWaiting($counts, $tenant, $clients));
                         $sent++;
                     });
             });

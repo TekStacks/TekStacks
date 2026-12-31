@@ -6,8 +6,8 @@ use App\Models\DocPage;
 use Illuminate\Http\Request;
 
 /**
- * A documentation page, for /v1/docs: its place in the tree (folder path, parent), whether it is pinned and where in
- * the Pinned section (sort), and its Markdown body.
+ * A documentation page, for /v1/docs: its place in the tree (space, parent), whether it is pinned and its place
+ * among its space's pinned pages (sort), and its Markdown body.
  *
  * @property DocPage $resource
  */
@@ -15,7 +15,7 @@ class DocPageResource extends PublicResource
 {
     public const OBJECT = 'doc_page';
 
-    public const WITH = ['parent', 'folder', 'createdBy', 'updatedBy'];
+    public const WITH = ['space', 'parent', 'createdBy', 'updatedBy'];
 
     protected function fields(Request $request): array
     {
@@ -24,7 +24,7 @@ class DocPageResource extends PublicResource
         return [
             'title' => $page->title,
             'body' => $page->body,
-            'folder' => $page->folder?->path(),
+            'space' => $this->stub('space'),
             'parent' => $this->stub('parent'),
             'pinned' => $page->pinned,
             'sort' => $page->sort,

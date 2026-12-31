@@ -9,8 +9,8 @@ use App\Catalog\DeviceFields;
 use App\Features\Feature;
 use App\Models\AssetField;
 use App\Tenancy\Tenancy;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -37,7 +37,7 @@ final class RecordTypes
     private const LIST = ['keys' => ['name'], 'match' => ['name'], 'fields' => ['name' => 'Name'], 'aliases' => [],
         'rules' => ['name' => ['required', 'string', 'max:60']], 'custom' => null];
 
-    /** @var array<string, array{label: string, keys: list<string>, sync_keys?: list<string>, sync_same?: list<string>, sync_ties?: list<string>, keys_label?: string, match: list<string>, fields: array<string, string>, aliases: array<string, string>, rules: array<string, list<string>>, view?: list<string>, feature?: Feature, values?: class-string<IncomingEquipment|IncomingEmployees|IncomingDeviceModels|IncomingRecords>, joins?: array<string, list<string>>, defaults?: array<string, string>, new?: list<string>, several?: list<string>, add_only?: bool, secret?: list<string>, ending?: array{0: string, 1: string, 2: string}, custom: ?string}> */
+    /** @var array<string, array{label: string, keys: list<string>, sync_keys?: list<string>, sync_same?: list<string>, sync_ties?: list<string>, keys_label?: string, match: list<string>, fields: array<string, string>, aliases: array<string, string>, rules: array<string, list<string>>, view?: list<string>, feature?: Feature, values?: class-string<IncomingEquipment|IncomingEmployees|IncomingDeviceModels|IncomingRecords>, joins?: array<string, list<string>>, defaults?: array<string, string>, new?: list<string>, several?: list<string>, undone?: array<string, string>, add_only?: bool, secret?: list<string>, ending?: array{0: string, 1: string, 2: string}, custom: ?string}> */
     private const TYPES = [
         'locations' => [
             'label' => 'Location',
@@ -241,19 +241,24 @@ final class RecordTypes
             'label' => 'Circuit',
             'keys' => ['circuit_id'],
             'match' => ['circuit_id'],
-            'fields' => ['circuit_id' => 'Circuit ID', 'vendor' => 'Provider', 'kind' => 'Kind', 'status' => 'Status', 'speed' => 'Speed', 'a_location' => 'A end location',
-                'z_location' => 'Z end location', 'account_number' => 'Account number', 'support_phone' => 'Support phone', 'monthly_cost' => 'Monthly cost',
-                'installed_on' => 'Installed', 'notes' => 'Notes'],
-            'aliases' => ['circuit' => 'circuit_id', 'circuit id' => 'circuit_id', 'carrier' => 'vendor', 'type' => 'kind', 'location' => 'a_location',
-                'site' => 'a_location', 'account' => 'account_number', 'cost' => 'monthly_cost', 'installed on' => 'installed_on'],
+            'fields' => ['circuit_id' => 'Circuit ID', 'vendor' => 'Provider', 'kind' => 'Type', 'status' => 'Status', 'speed' => 'Speed', 'a_location' => 'From location',
+                'z_location' => 'To location', 'owned' => 'Owned', 'internet_service' => 'Internet service', 'private_network' => 'Private network',
+                'account_number' => 'Account number', 'support_phone' => 'Support phone', 'monthly_cost' => 'Monthly cost', 'planned_install_on' => 'Planned install',
+                'installed_on' => 'Installed', 'disconnected_on' => 'Disconnected', 'notes' => 'Notes'],
+            'undone' => ['billing_account_number' => 'Billing account number', 'internal_account_number' => 'Internal account number'],
+            'aliases' => ['circuit' => 'circuit_id', 'circuit id' => 'circuit_id', 'carrier' => 'vendor', 'location' => 'a_location',
+                'site' => 'a_location', 'from' => 'a_location', 'to' => 'z_location', 'a end location' => 'a_location', 'z end location' => 'z_location', 'account' => 'account_number', 'cost' => 'monthly_cost', 'installed on' => 'installed_on',
+                'planned install date' => 'planned_install_on', 'disconnected on' => 'disconnected_on', 'disconnected date' => 'disconnected_on', 'we own it' => 'owned'],
             'rules' => ['circuit_id' => ['nullable', 'string', 'max:255'], 'vendor' => ['nullable', 'string', 'max:120'], 'kind' => ['nullable', 'string'],
                 'status' => ['nullable', 'string'], 'speed' => ['nullable', 'string', 'max:60'], 'a_location' => ['nullable', 'string', 'max:120'],
                 'z_location' => ['nullable', 'string', 'max:120'], 'account_number' => ['nullable', 'string', 'max:100'], 'support_phone' => ['nullable', 'string', 'max:50'],
-                'monthly_cost' => ['nullable', 'numeric', 'min:0'], 'installed_on' => ['nullable', 'date'], 'notes' => ['nullable', 'string', 'max:65535']],
+                'owned' => ['nullable', 'string'], 'internet_service' => ['nullable', 'string'], 'private_network' => ['nullable', 'string', 'max:120'],
+                'monthly_cost' => ['nullable', 'numeric', 'min:0'], 'planned_install_on' => ['nullable', 'date'], 'installed_on' => ['nullable', 'date'],
+                'disconnected_on' => ['nullable', 'date'], 'notes' => ['nullable', 'string', 'max:65535']],
             'view' => ['network.view'],
             'feature' => Feature::Network,
             'values' => IncomingCircuits::class,
-            'new' => ['vendor', 'kind'],
+            'new' => ['kind'],
             'custom' => null,
         ],
         'virtual_machines' => [
@@ -349,6 +354,27 @@ final class RecordTypes
         'departments' => self::LIST + ['label' => 'Department'],
     ];
 
+    /** @var array<string, Collection<int, AssetField>>|null the custom fields read while holdingFields() runs, by what they apply to */
+    private static ?array $held = null;
+
+    /**
+     * Runs work on many rows with the company's custom fields read once.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $work
+     * @return T
+     */
+    public static function holdingFields(callable $work): mixed
+    {
+        self::$held = [];
+        try {
+            return $work();
+        } finally {
+            self::$held = null;
+        }
+    }
+
     /**
      * @return array{label: string, keys: list<string>, sync_keys?: list<string>, sync_same?: list<string>, sync_ties?: list<string>, keys_label?: string, match: list<string>, fields: array<string, string>, aliases: array<string, string>, rules: array<string, list<string>>, view?: list<string>, feature?: Feature, values?: class-string<IncomingEquipment|IncomingEmployees|IncomingDeviceModels|IncomingRecords>, defaults?: array<string, string>, new?: list<string>, several?: list<string>, add_only?: bool, secret?: list<string>, ending?: array{0: string, 1: string, 2: string}, custom: ?string}
      *
@@ -433,6 +459,17 @@ final class RecordTypes
     }
 
     /**
+     * The fields an update of the type may name, by key with their labels: those of fields(), then those no row carries
+     * and an undo brings back.
+     *
+     * @return array<string, string>
+     */
+    public static function updateFields(string $type): array
+    {
+        return [...self::fields($type), ...self::get($type)['undone'] ?? []];
+    }
+
+    /**
      * The rules for each field fields() names, with any its values class adds.
      *
      * @return array<string, list<mixed>>
@@ -445,22 +482,184 @@ final class RecordTypes
             $rules[$field] = [...$rules[$field] ?? [], ...$more];
         }
 
-        return [...$rules, ...CustomValues::rules(self::customFields($definition['custom']))];
+        $custom = self::customFields($definition['custom']);
+        // An Employee field holds an email here, and one that names nobody is left out rather than refused.
+        $employees = $custom->where('kind', FieldKind::Employee)->mapWithKeys(fn (AssetField $field) => ["custom.{$field->key}" => ['nullable', 'string']])->all();
+
+        return [...$rules, ...CustomValues::rules($custom), ...$employees];
+    }
+
+    /**
+     * The fields every row of the type must have, custom fields aside as a row checks them only when it gives a value.
+     *
+     * @return list<string>
+     */
+    public static function required(string $type): array
+    {
+        $rules = self::rules($type);
+
+        return array_values(array_filter(array_keys(self::get($type)['fields']), fn (string $field) => in_array('required', $rules[$field] ?? [], true)));
+    }
+
+    /**
+     * Whether one value may be set for a field on every new record of an import: not a field records can be matched on, or
+     * one such a field is joined from, as every row would then name the same record, nor a secret one.
+     */
+    public static function takesDefault(string $type, string $field): bool
+    {
+        $definition = self::get($type);
+        $apart = [...$definition['keys'], ...$definition['match']];
+        foreach (array_intersect_key($definition['joins'] ?? [], array_flip($apart)) as $parts) {
+            $apart = [...$apart, ...$parts];
+        }
+
+        return array_key_exists($field, self::fields($type)) && ! in_array($field, $apart, true) && ! self::isSecret($type, $field);
+    }
+
+    /**
+     * The fields one value may be set for on every new record of an import, or on many of its rows, by the actor: those
+     * that take a default, less the Employee fields for someone who cannot see employees.
+     *
+     * @return array<string, string> the labels by field
+     */
+    public static function settable(?Actor $actor, string $type): array
+    {
+        $fields = array_filter(self::fields($type), fn (string $field) => self::takesDefault($type, $field), ARRAY_FILTER_USE_KEY);
+
+        return array_diff_key($fields, EmployeeCells::of($type, $actor)->refused($fields));
+    }
+
+    /**
+     * The values the actor picks from for a field, by what a row would carry: a yes or no or list custom field's, the
+     * client's employees by email for an Employee field, those its values class offers, its choices by label, or the
+     * names on its list that are not archived. Null for a field that is typed in, or whose list is empty.
+     *
+     * @return array<string, string>|null
+     */
+    public static function options(?Actor $actor, string $type, string $field): ?array
+    {
+        $definition = self::get($type);
+        if (str_starts_with($field, 'custom.')) {
+            $custom = self::customFields($definition['custom'])->firstWhere('key', substr($field, 7));
+
+            return match ($custom?->kind) {
+                FieldKind::Boolean => ['1' => 'Yes', '0' => 'No'],
+                FieldKind::Select => array_combine($custom->options ?? [], $custom->options ?? []),
+                FieldKind::Employee => EmployeeCells::of($type, $actor)->options(),
+                default => null,
+            };
+        }
+        $values = $definition['values'] ?? null;
+        if ($values === null) {
+            return null;
+        }
+        if (method_exists($values, 'options') && ($options = $values::options($field)) !== null) {
+            return $options;
+        }
+        if (defined($values.'::CHOICES') && isset($values::CHOICES[$field])) {
+            return $values::CHOICES[$field];
+        }
+        if (! defined($values.'::LISTS') || ! isset($values::LISTS[$field])) {
+            return null;
+        }
+        $model = RecordWriters::MODELS[$values::LISTS[$field][0]];
+        $query = $model::query();
+        match (true) {
+            method_exists($model, 'scopeOffered') => $query->offered(),
+            method_exists($model, 'scopeActive') => $query->active(),
+            default => $query,
+        };
+
+        return $query->orderBy('name')->pluck('name', 'name')->all() ?: null;
+    }
+
+    /** Whether a field holds a day. */
+    public static function isDate(string $type, string $field): bool
+    {
+        $definition = self::get($type);
+        if (str_starts_with($field, 'custom.')) {
+            return self::customFields($definition['custom'])->firstWhere('key', substr($field, 7))?->kind === FieldKind::Date;
+        }
+        $values = $definition['values'] ?? null;
+
+        return $values !== null && defined($values.'::DATES') && in_array($field, $values::DATES, true);
     }
 
     /**
      * The fields a row adding a record must have that a row updating one may leave out: those the type names `new`,
-     * the required custom fields (an update keeps the stored value), and any its values class adds.
+     * the required custom fields (an update keeps the stored value), and any its values class adds. A custom field of some
+     * equipment types counts only when one of them is among those given.
      *
+     * @param  list<string>  $equipmentTypes  the names of the types the rows are of
      * @return list<string>
      */
-    public static function requiredForNew(string $type): array
+    public static function requiredForNew(string $type, array $equipmentTypes = []): array
     {
         $definition = self::get($type);
-        $custom = array_keys(array_filter(CustomValues::rules(self::customFields($definition['custom'])), fn (array $rules) => in_array('required', $rules, true)));
+        $custom = array_diff(self::requiredCustom($type), self::ofOtherTypes($type, $equipmentTypes));
         $more = isset($definition['values']) && method_exists($definition['values'], 'requiredForNew') ? $definition['values']::requiredForNew() : [];
 
         return array_values(array_unique([...$definition['new'] ?? [], ...$custom, ...$more]));
+    }
+
+    /** @return list<string> the required custom fields of the type, those of some equipment types included */
+    private static function requiredCustom(string $type): array
+    {
+        return array_keys(array_filter(CustomValues::rules(self::customFields(self::get($type)['custom'])), fn (array $rules) => in_array('required', $rules, true)));
+    }
+
+    /**
+     * The custom fields equipment of one type must have.
+     *
+     * @return list<string>
+     */
+    public static function requiredOfType(string $equipmentType): array
+    {
+        return array_values(array_diff(self::requiredCustom('assets'), self::ofOtherTypes('assets', [$equipmentType])));
+    }
+
+    /**
+     * The custom fields that only some equipment types have, each with the names of the types given that have it: an empty
+     * list when none does.
+     *
+     * @param  list<string>  $equipmentTypes
+     * @return array<string, list<string>>
+     */
+    public static function typesWith(string $type, array $equipmentTypes): array
+    {
+        if ($type !== 'assets') {
+            return [];
+        }
+        $names = array_map(fn (string $name) => mb_strtolower(trim($name)), $equipmentTypes);
+
+        return self::customFields('equipment')->loadMissing('types')->filter(fn (AssetField $field) => $field->types->isNotEmpty())
+            ->mapWithKeys(fn (AssetField $field) => ["custom.{$field->key}" => $field->types->pluck('name')
+                ->filter(fn (string $name) => in_array(mb_strtolower($name), $names, true))->sort()->values()->all()])->all();
+    }
+
+    /**
+     * The custom fields kept to some equipment types, none of them among those given.
+     *
+     * @param  list<string>  $equipmentTypes
+     * @return list<string>
+     */
+    public static function ofOtherTypes(string $type, array $equipmentTypes): array
+    {
+        return array_keys(self::typesWith($type, $equipmentTypes), [], true);
+    }
+
+    /**
+     * The values set for every new record that a row takes: all but those of custom fields its equipment type does not have.
+     *
+     * @param  array<string, string>  $defaults  by field
+     * @param  array<string, ?string>  $values  the row's values, by field
+     * @return array<string, string>
+     */
+    public static function defaultsFor(string $type, array $defaults, array $values): array
+    {
+        $custom = array_filter(array_keys($defaults), fn (string $field) => str_starts_with($field, 'custom.'));
+
+        return $custom === [] ? $defaults : array_diff_key($defaults, array_flip(self::ofOtherTypes($type, array_filter([$values['type'] ?? null]))));
     }
 
     /**
@@ -614,9 +813,17 @@ final class RecordTypes
         return $changes;
     }
 
-    /** @return Collection<int, AssetField> */
-    private static function customFields(?string $appliesTo): Collection
+    /**
+     * The company's current custom fields for what a type's `custom` names.
+     *
+     * @return Collection<int, AssetField>
+     */
+    public static function customFields(?string $appliesTo): Collection
     {
-        return $appliesTo === null ? collect() : CustomValues::fields($appliesTo);
+        if ($appliesTo === null) {
+            return new Collection;
+        }
+
+        return self::$held === null ? CustomValues::fields($appliesTo) : (self::$held[$appliesTo] ??= CustomValues::fields($appliesTo));
     }
 }

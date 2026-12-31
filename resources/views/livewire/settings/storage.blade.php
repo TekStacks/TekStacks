@@ -1,7 +1,7 @@
 <div class="space-y-6">
     <x-heading title="Storage">
         <p>Keep uploaded files in your own S3 compatible bucket: Amazon S3, Cloudflare R2, Backblaze B2, Wasabi or anything else that speaks S3. Files there do not count against your plan's storage, and the largest file limit does not apply.</p>
-        <p>The bucket stays private: TekStacks checks who is asking before it hands out any file. Files uploaded before you connect stay where they are. Documentation attachments stay in TekStacks storage. One bucket serves the whole company: with clients, every client's files go to it, not to a bucket of the client's.</p>
+        <p>The bucket stays private: TekStacks checks who is asking before it hands out any file. Files uploaded before you connect stay where they are. Documentation attachments stay in TekStacks storage.@if (app(\App\Tenancy\Tenancy::class)->tenant()->managesClients()) One bucket serves the whole company: every client's files go to it, not to a bucket of the client's.@endif</p>
     </x-heading>
 
     @if ($connection)
@@ -19,7 +19,7 @@
 
     @if (! $provider)
         <section>
-            <h2 class="mb-3 text-sm font-semibold text-gray-800 dark:text-gray-100">{{ $connection ? 'Move to another service' : 'Choose your storage service' }}</h2>
+            <x-heading :level="2" :title="$connection ? 'Move to another service' : 'Choose your storage service'" />
             <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 @foreach ($providers as $key => $option)
                     <button type="button" wire:click="choose('{{ $key }}')" @class(['rounded-xl border bg-white p-4 text-left shadow-xs transition hover:border-blue-400 focus-visible:outline-2 focus-visible:outline-blue-500 dark:bg-gray-800', 'border-blue-500' => $connection?->provider === $key, 'border-gray-200 dark:border-gray-700' => $connection?->provider !== $key])>

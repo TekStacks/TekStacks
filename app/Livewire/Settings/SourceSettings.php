@@ -34,8 +34,8 @@ use Livewire\Component;
 
 /**
  * Administration, Sources: every source the company can bring records in from, and the named connections of those that
- * sign in somewhere, added (tied to a client, in a company that manages clients), renamed, deleted and their auto-apply
- * turned on or off here. Credentials are typed once and never shown again. Needs sources.manage.
+ * sign in somewhere, added (tied to a client, in a company that manages clients), given a client when saved without one,
+ * renamed, deleted and their auto-apply turned on or off here. Credentials are typed once and never shown again. Needs sources.manage.
  */
 #[Layout('layouts::tenant')]
 #[Title('Sources')]
@@ -70,7 +70,7 @@ class SourceSettings extends Component implements HasActions, HasSchemas, HasTab
         $fetching = SourceConnection::query()->whereIn('source', array_keys(array_filter($connecting, fn (Source $source) => $source->adapter !== null)))->exists();
 
         return $table
-            ->query(SourceConnection::query()->with('organization'))
+            ->query(SourceConnection::query()->with(['organization', 'tenant']))
             ->heading('Connections')
             ->description($offPlan ? "{$notOnPlan} Your connections are kept but not synced." : 'Each connection signs in to its source with its own credentials.')
             ->defaultSort('name')
@@ -83,9 +83,10 @@ class SourceSettings extends Component implements HasActions, HasSchemas, HasTab
                         .'<span class="block text-sm text-gray-500 md:hidden dark:text-gray-400">'.e(self::sourceName($connection->source)
                             .($clients ? ', '.($connection->organization->name ?? 'no client') : '').', auto-apply '.($connection->auto_apply ? 'on' : 'off')
                             .self::syncState($connection)).'</span>'
+                        .($connection->needsClient() ? '<span class="block text-sm text-amber-700 dark:text-amber-400">Collects nothing until its client is picked.</span>' : '')
                         .(self::failure($connection) === null ? '' : '<span class="block text-sm wrap-anywhere text-red-600 md:hidden dark:text-red-400">'.e(self::failure($connection)).'</span>'))),
                 TextColumn::make('source')->label('Source')->visibleFrom('md')->formatStateUsing(fn (string $state) => self::sourceName($state)),
-                TextColumn::make('organization.name')->label('Client')->visible($clients)->visibleFrom('md')->placeholder('Picked on each update'),
+                TextColumn::make('organization.name')->label('Client')->visible($clients)->visibleFrom('md')->placeholder('No client'),
                 TextColumn::make('auto_apply')->label('Auto-apply')->badge()->visibleFrom('md')
                     ->formatStateUsing(fn (bool $state) => $state ? 'On' : 'Off')->color(fn (bool $state) => $state ? 'success' : 'gray'),
                 TextColumn::make('last_synced_at')->label('Last synced')->placeholder(fn (SourceConnection $connection) => self::syncs($connection) ? 'Not synced yet' : null)->visible($fetching)->visibleFrom('md')
@@ -103,9 +104,8 @@ class SourceSettings extends Component implements HasActions, HasSchemas, HasTab
                             ->options(array_map(fn (Source $source) => $source->name, $available)),
                         TextInput::make('name')->label('Name')->required()->maxLength(100)
                             ->helperText('Tells this connection apart from the source\'s others, such as the office or account it reads.'),
-                        Select::make('client')->label('Client')->visible($clients)->placeholder('Pick on each update')
-                            ->options(fn () => Organization::query()->orderBy('name')->pluck('name', 'public_id')->all())
-                            ->helperText('Its records land in this client. With none, you pick the client on each new record before applying it, under All clients on Incoming updates.'),
+                        self::clientSelect()->visible($clients)
+                            ->helperText('Its records land in this client. It cannot be changed later: add another connection for another client.'),
                         ...collect($available)->flatMap(fn (Source $source) => collect($source->credentials)->map(fn (string $label, string $key) => (isset($source->choices[$key])
                             ? Select::make("credentials.{$source->key}.{$key}")->options($source->choices[$key])
                             : TextInput::make("credentials.{$source->key}.{$key}")->password($source->isSecret($key))->autocomplete($source->isSecret($key) ? 'new-password' : null)->maxLength(4000))
@@ -120,6 +120,19 @@ class SourceSettings extends Component implements HasActions, HasSchemas, HasTab
                     }),
             ])
             ->recordActions(RowActions::icons([
+                Action::make('pickClient')->label('Pick its client')->icon('heroicon-o-building-office-2')->color('gray')
+                    ->visible(fn (SourceConnection $connection) => $connection->needsClient())
+                    ->modalHeading(fn (SourceConnection $connection) => "Pick the client of {$connection->name}")
+                    ->modalDescription(fn (SourceConnection $connection) => 'What it collects from now on lands in this client.'
+                        .self::moveNote($connection->pendingUpdates()->whereNull('organization_id')->count())
+                        .' It cannot be changed later: add another connection for another client.')
+                    ->modalSubmitActionLabel('Pick client')
+                    ->schema([self::clientSelect()])
+                    ->action(function (SourceConnection $connection, array $data, SourceConnections $connections) {
+                        self::onForm(fn () => $connections->pickClient(auth()->user(), $connection, (string) $data['client']), fn (string $key) => $key);
+                        Notification::make()->title("{$connection->name} belongs to {$connection->fresh()->organization->name}")->success()->send();
+                        $this->dispatch('source-connection-client-picked');
+                    }),
                 Action::make('sync')->label('Sync now')->icon('heroicon-o-arrow-path')->color('gray')
                     ->visible(fn (SourceConnection $connection) => ! $offPlan && self::syncs($connection) && app(Sources::class)->get($connection->source)->onPlan(app(Tenancy::class)->tenant()))
                     ->action(function (SourceConnection $connection, SourceConnections $connections) {
@@ -172,6 +185,23 @@ class SourceSettings extends Component implements HasActions, HasSchemas, HasTab
                 $available === [] => 'None of the sources on your plan needs one.',
                 default => 'Add one for each account a source reads.',
             });
+    }
+
+    /** The company's clients to pick a connection's from, by public id. */
+    private static function clientSelect(): Select
+    {
+        return Select::make('client')->label('Client')->required()
+            ->options(fn () => Organization::query()->orderBy('name')->pluck('name', 'public_id')->all());
+    }
+
+    /** What picking a connection's client does with the updates it left waiting without one. */
+    private static function moveNote(int $waiting): string
+    {
+        return match ($waiting) {
+            0 => '',
+            1 => ' 1 waiting update moves there to be reviewed; nothing is applied.',
+            default => " {$waiting} waiting updates move there to be reviewed; nothing is applied.",
+        };
     }
 
     /** What deleting a connection takes with it, by how many of the updates it sent are waiting. */

@@ -19,19 +19,17 @@
             'label' => $item->label, 'icon' => $item->icon, 'href' => $item->href(), 'active' => $item->isActive(),
             'position' => $item->position, 'component' => $item->component,
         ]))->sortBy('position')->values();
+    // Positions 40, 50 and 70 are free: a package item placed around them keeps its neighbors.
     $configure = $positioned([
         ['can' => 'catalog.manage', 'route' => 'configure.statuses', 'label' => 'Statuses'],
         ['can' => 'catalog.manage', 'route' => 'configure.catalog', 'params' => 'types', 'label' => 'Types'],
         ['can' => 'catalog.manage', 'route' => 'configure.catalog', 'params' => 'makes', 'label' => 'Makes'],
-        ['can' => 'catalog.manage', 'route' => 'configure.list', 'params' => 'locations', 'label' => 'Locations'],
-        ['can' => 'catalog.manage', 'route' => 'configure.list', 'params' => 'departments', 'label' => 'Departments'],
-        ['can' => 'catalog.manage', 'route' => 'configure.list', 'params' => 'accessories', 'label' => 'Accessories'],
-        ['can' => 'catalog.manage', 'route' => 'configure.vendors', 'label' => 'Vendors'],
-        ['can' => 'assets.create', 'route' => 'configure.device-models', 'label' => 'Device models'],
-        ['can' => 'catalog.manage', 'route' => 'custom-fields.index', 'label' => 'Custom fields'],
-        ['can' => 'checklists.templates', 'route' => 'configure.checklists', 'label' => 'Checklist templates', 'when' => $tenancy->tenant()->hasFeature(\App\Features\Feature::Checklists)],
-        ['can' => 'tags.manage', 'route' => 'tag-series.index', 'label' => 'Tag series'],
-        ['can' => 'tags.manage', 'route' => 'configure.labels', 'label' => 'Label templates', 'when' => $tenancy->tenant()->hasFeature(\App\Features\Feature::LabelTemplates)],
+        ['can' => 'catalog.manage', 'route' => 'configure.list', 'params' => 'accessories', 'label' => 'Accessories', 'position' => 60],
+        ['can' => 'assets.create', 'route' => 'configure.device-models', 'label' => 'Device models', 'position' => 80],
+        ['can' => 'catalog.manage', 'route' => 'custom-fields.index', 'label' => 'Custom fields', 'position' => 90],
+        ['can' => 'checklists.templates', 'route' => 'configure.checklists', 'label' => 'Checklist templates', 'when' => $tenancy->tenant()->hasFeature(\App\Features\Feature::Checklists), 'position' => 100],
+        ['can' => 'tags.manage', 'route' => 'tag-series.index', 'label' => 'Tag series', 'position' => 110],
+        ['can' => 'tags.manage', 'route' => 'configure.labels', 'label' => 'Label templates', 'when' => $tenancy->tenant()->hasFeature(\App\Features\Feature::LabelTemplates), 'position' => 120],
     ])->filter(fn ($item) => ($item['when'] ?? true) && $user->can($item['can']));
     $configure = $withPackages($configure, 'Configure');
     $administration = $positioned([
@@ -120,7 +118,7 @@
             <div>
                 <h3 class="text-xs uppercase text-gray-400 dark:text-gray-500 font-semibold pl-3">
                     <span class="hidden lg:block lg:sidebar-expanded:hidden text-center w-6" aria-hidden="true">&bull;&bull;&bull;</span>
-                    <span class="lg:hidden lg:sidebar-expanded:block">{{ $tenancy->tenant()->managesClients() ? ($tenancy->viewingAllOrganizations() ? 'All clients' : $tenancy->organization()->name) : $tenancy->tenant()->name }}</span>
+                    <span class="lg:hidden lg:sidebar-expanded:block">{{ $tenancy->tenant()->managesClients() ? $tenancy->organization()->name : $tenancy->tenant()->name }}</span>
                 </h3>
                 <ul class="mt-3">
                     @foreach ($main as $item)

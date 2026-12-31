@@ -1,6 +1,6 @@
 <div>
     <x-heading title="Files">
-        <p>Scripts, configs and exports for this client, and snippets: text written here and shared like a GitHub gist.</p>
+        <p>Scripts, configs and exports for {{ app(\App\Tenancy\Tenancy::class)->tenant()->managesClients() ? 'this client' : 'your company' }}, and snippets: text written here and shared like a GitHub gist.</p>
         <p>Every save keeps the earlier version. A share link works without signing in until it expires or is revoked.</p>
     </x-heading>
     @php
@@ -13,7 +13,7 @@
             @can('settings.manage')<a href="{{ route('storage.settings') }}" class="font-medium underline">Connect your storage</a>.@else Ask an admin to connect it under Administration, Storage.@endcan
             Snippets work without it.
         </div>
-    @elseif (auth()->user()->can('files.manage') && ! app(\App\Tenancy\Tenancy::class)->viewingAllOrganizations())
+    @elseif (auth()->user()->can('files.manage'))
         <div class="mb-4 flex justify-end"><x-files.chunked-upload /></div>
     @endif
     {{ $this->table }}

@@ -154,8 +154,7 @@ class SaveChange
         foreach (array_values($rows) as $i => $row) {
             $kind = (string) ($row['kind'] ?? '');
             if (TargetKinds::isRecord($kind)) {
-                $model = TargetKinds::RECORDS[$kind]['model'];
-                $record = filled($row['record'] ?? null) ? $model::where('public_id', $row['record'])->first() : null;
+                $record = filled($row['record'] ?? null) ? TargetKinds::query($kind)->where('public_id', $row['record'])->first() : null;
                 if ($record === null) {
                     throw ValidationException::withMessages(["data.targets.{$i}.record" => 'Pick what it touched.']);
                 }

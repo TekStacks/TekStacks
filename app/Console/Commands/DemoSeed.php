@@ -22,8 +22,9 @@ use App\Demo\DemoOptions;
 use App\Demo\DemoRegistry;
 use App\Demo\DemoSignUp;
 use App\Demo\DemoVault;
-use App\Docs\Folders;
 use App\Docs\SavePage;
+use App\Docs\Spaces;
+use App\Files\RecordFiles;
 use App\Files\SaveFile;
 use App\Links\Links;
 use App\Models\Accessory;
@@ -42,7 +43,9 @@ use App\Models\Connection;
 use App\Models\Contact;
 use App\Models\Department;
 use App\Models\DocPage;
+use App\Models\DocSpace;
 use App\Models\Employee;
+use App\Models\File;
 use App\Models\License;
 use App\Models\Location;
 use App\Models\Manufacturer;
@@ -63,6 +66,8 @@ use App\Models\Vendor;
 use App\Models\VirtualMachine;
 use App\Models\Vlan;
 use App\Models\WarrantyContract;
+use App\Network\Circuits;
+use App\Network\PrivateNetworks;
 use App\Network\RackPlacement;
 use App\Tenancy\CompanyDeleter;
 use App\Tenancy\Tenancy;
@@ -516,9 +521,9 @@ class DemoSeed extends Command
             ['Sofia Alvarez', 'Dental Assistant', 'Clinical', 'Main Office', 134, 4],
         ]);
         $this->locationDetails('Main Office', ['address_line1' => '2140 Lakeshore Drive', 'city' => 'Port Washington', 'region' => 'WI', 'postal_code' => '53074', 'country' => 'United States',
-            'phones' => self::phones('(262) 555-0140', '(262) 555-0149'), 'notes' => 'Alarm code is with Rachel. Network closet is behind the sterilization room.'], 'Rachel Kim');
+            'phones' => self::phones('(262) 555-0140', '(262) 555-0149'), 'notes' => 'Alarm code is with Rachel. Network closet is behind the sterilization room.']);
         $this->locationDetails('Westside Clinic', ['address_line1' => '815 West Grand Avenue', 'address_line2' => 'Suite 200', 'city' => 'Port Washington', 'region' => 'WI',
-            'postal_code' => '53074', 'country' => 'United States', 'phones' => self::phones('(262) 555-0160', '(262) 555-0169')], 'Dr. Samuel Okafor');
+            'postal_code' => '53074', 'country' => 'United States', 'phones' => self::phones('(262) 555-0160', '(262) 555-0169')]);
 
         $this->contract('dell-latitude', ['vendor' => 'Dell', 'name' => 'Dell ProSupport Plus, 3 years (Latitude refresh)', 'order_number' => 'DL-7720419', 'contract_number' => 'PSP-55018273', 'coverage' => 'Next business day onsite, accidental damage', 'bought' => 720, 'years' => 3, 'cost' => 1140]);
         $this->contract('hp-elitedesk', ['vendor' => 'CDW', 'name' => 'HP Care Pack, 3 years (operatory PCs)', 'order_number' => 'CDW-NK41207', 'contract_number' => 'HPCP-U7899E-3301', 'coverage' => 'Next business day onsite', 'bought' => 1035, 'years' => 3, 'cost' => 534]);
@@ -629,7 +634,7 @@ class DemoSeed extends Command
             'notes' => 'Fiber upgrade for Westside. Survey done, install date pending from AT&T.']);
 
         $this->on(860);
-        $room = Room::create(['name' => 'IT closet', 'location_id' => $main->getKey(), 'floor' => '1', 'notes' => 'Behind the sterilization area. Keyed lock, key with Rachel Kim.']);
+        $room = Room::updateOrCreate(['name' => 'IT closet', 'location_id' => $main->getKey()], ['floor' => '1', 'notes' => 'Behind the sterilization area. Keyed lock, key with Rachel Kim.']);
         $rack = Rack::create(['name' => 'Rack A', 'location_id' => $main->getKey(), 'room_id' => $room->getKey(), 'type' => 'enclosed', 'height_u' => 12, 'numbering' => 'bottom', 'depth_in' => 24, 'notes' => 'Wall mounted cabinet.']);
         $place = app(RackPlacement::class);
         $place->place(null, $this->assets['ups'], $rack, 1, 2, 'full', null);
@@ -698,15 +703,15 @@ class DemoSeed extends Command
 
         // Documentation.
         $this->on(850);
-        $network = $this->page('Network', "Everything about the network at both offices. Start with the overview.\n", null, 1);
+        $network = $this->space('Network', 'Internet, switches, Wi-Fi and firewall rules at both offices', "Everything about the network at both offices. Start with the overview.\n");
         $this->page('Network overview', $this->lakesideNetworkDoc(), $network, 1);
         $this->page('Wi-Fi', "## Networks\n\n| SSID | VLAN | Who | Password |\n| --- | --- | --- | --- |\n| Lakeside-Staff | 10 Staff | Staff laptops and phones | In the password manager |\n| Lakeside-Guest | 40 Guest | Patients | Printed at the front desk, changed quarterly |\n\nAccess points: [[lfd-ap-front]], [[lfd-ap-clinical]] and [[lfd-ap-back]] at the main office, [[lfd-west-ap01]] at Westside. All are managed in the UniFi controller.\n\nGuest Wi-Fi is limited to 25 Mbps per client and cannot reach any internal VLAN.\n", $network, 2);
         $firewall = $this->page('Firewall rules', "The FortiGate [[LFD-1036]] handles routing between VLANs.\n\n1. Staff (10) to Clinical (20): Dentrix ports only (TCP 1433, 445 to the server).\n2. Clinical (20) to the internet: web filtering on, no social media.\n3. Guest (40): internet only, no access to RFC 1918 ranges.\n4. Voice (30): to the hosted PBX only.\n5. Site to site IPsec tunnel to Westside, all VLANs.\n\nAsk Rachel Kim before opening anything new from outside.\n", $network, 3);
-        $proc = $this->page('Procedures', "Step by step guides for recurring work at Lakeside.\n", null, 2);
+        $proc = $this->space('Procedures', 'Computer setup, backups, emergencies and vendors', "Step by step guides for recurring work at Lakeside.\n");
         $this->page('New hire computer setup', "1. Pick a laptop from stock in the IT closet, or order a Latitude 7440 from Dell.\n2. Run the **Computer setup** checklist on it.\n3. Install Dentrix G7 workstation from `\\\\LFD-SRV01\\Dentrix\\Setup`.\n4. Map the shared drives with the snippet in Files.\n5. Assign it to them in TekStacks, with the charger and mouse.\n6. Add a seat for Microsoft 365 and Bitdefender.\n", $proc, 1);
         $this->page('Imaging server backup', "## What is backed up\n\n- The Dentrix database on [[LFD-SRV01]], every night at 11 PM.\n- X-ray images from `D:\\Images`, every night at 11:30 PM.\n\n## Where it goes\n\n[[lfd-nas01]] keeps 30 nightly versions and replicates to the NAS at Westside. A monthly copy goes to cloud storage.\n\n```mermaid\nflowchart LR\n  A[Dentrix server] -->|nightly 11 PM| B[(NAS main office)]\n  B -->|replication| C[(NAS Westside)]\n  B -->|monthly| D[Cloud archive]\n```\n\n## Testing restores\n\nRestore one patient's images to a test folder every quarter and record it in the change log.\n", $proc, 2);
         $this->page('After hours emergencies', "Call Summit IT at (262) 555-0199. For a down internet connection, check the AT&T ONT lights in the IT closet first.\n\nThe Comcast line takes over on its own within a minute; if both are down, call AT&T Business at (800) 288-2020 with account 287301945518.\n", $proc, 3);
-        $vendorsPage = $this->page('Vendors and logins', "Accounts for this client are in the password manager under **Lakeside Family Dental**.\n\n- Dentrix support: Henry Schein One, (800) 336-8749\n- Internet: AT&T Business (primary), Comcast Business (backup)\n- Printers: leased from CDW, toner auto ships\n", null, 3);
+        $vendorsPage = $this->page('Vendors and logins', "Accounts for this client are in the password manager under **Lakeside Family Dental**.\n\n- Dentrix support: Henry Schein One, (800) 336-8749\n- Internet: AT&T Business (primary), Comcast Business (backup)\n- Printers: leased from CDW, toner auto ships\n", $proc, 4);
         Service::where('name', 'Fortinet FortiCare and UTP bundle')->sole()->relatedDocs()->attach([$firewall->getKey(), $vendorsPage->getKey()]);
 
         // Change log.
@@ -824,7 +829,7 @@ MD;
             ['Monica Reyes', 'Records Clerk', 'Administration', 'Downtown Office', 215, 300],
         ]);
         $this->locationDetails('Downtown Office', ['address_line1' => '25 West Main Street', 'address_line2' => 'Floor 9', 'city' => 'Madison', 'region' => 'WI', 'postal_code' => '53703',
-            'country' => 'United States', 'phones' => self::phones('(608) 555-0120', '(608) 555-0129'), 'notes' => 'Building IT contact is the property manager on floor 1.'], 'Denise Walker');
+            'country' => 'United States', 'phones' => self::phones('(608) 555-0120', '(608) 555-0129'), 'notes' => 'Building IT contact is the property manager on floor 1.']);
 
         $this->contract('lenovo-premier', ['vendor' => 'Lenovo', 'name' => 'Lenovo Premier Support, 3 years', 'order_number' => 'LN-4471920', 'contract_number' => 'PREM-88123004', 'coverage' => 'Next business day onsite, Premier technicians', 'bought' => 555, 'years' => 3, 'cost' => 2210]);
         $fd = ['USB-C charger', 'Wireless mouse'];
@@ -869,7 +874,7 @@ MD;
             'a_location_id' => $office->getKey(), 'a_asset_id' => $this->assets['fw']->getKey(), 'account_number' => '8771402260', 'monthly_cost' => 119.95, 'installed_on' => now()->toDateString(),
             'notes' => 'Backup internet on wan2. The FortiGate fails over to it when Spectrum drops.']);
         // A 10U cabinet on the closet wall: everything here is shallow enough to sit in it.
-        $room = Room::create(['name' => 'Server closet', 'location_id' => $office->getKey(), 'floor' => '3', 'notes' => 'Off the copy room. Shares a circuit with the copier; do not add space heaters.']);
+        $room = Room::updateOrCreate(['name' => 'Server closet', 'location_id' => $office->getKey()], ['floor' => '3', 'notes' => 'Off the copy room. Shares a circuit with the copier; do not add space heaters.']);
         $rack = Rack::create(['name' => 'CHL-WALL1', 'location_id' => $office->getKey(), 'room_id' => $room->getKey(), 'type' => 'enclosed', 'height_u' => 10, 'numbering' => 'bottom', 'depth_in' => 15,
             'notes' => 'Wall mounted 10U cabinet, 15 inches deep, locking glass door. Key on the firm administrator\'s ring.']);
         $this->rackUp($rack, [['pp', 10, 1, 'half'], ['sw', 9, 1, 'half'], ['ups', 1, 2, 'half']], [['Firewall and NAS', 6, 2, ['fw', 'nas']]]);
@@ -891,9 +896,10 @@ MD;
         ]);
 
         $this->on(530);
-        $this->page('Office network', "The Downtown Office runs on a FortiGate 40F [[chl-fw01]] and a USW-Lite-16-PoE [[chl-sw01]].\n\n```mermaid\nflowchart LR\n  ISP[Spectrum 500/35] --> FW[chl-fw01]\n  FW --> SW[chl-sw01]\n  SW --> AP[Two U6-Pro access points]\n  SW --> MFP[HP M528 copier]\n  SW --> NAS[DS923+]\n```\n\nGuest Wi-Fi is on VLAN 40 and reaches the internet only.\n", null, 1);
-        $this->page('Scanning to the document system', "The copier [[CHL-MFP01]] scans to `\\\\chl-nas01\\Scans\\<initials>`. Clio picks files up from there every 5 minutes.\n\nIf scans stop arriving, check the service account password on the copier first; it expires every 180 days.\n", null, 2);
-        $this->page('Ethics wall procedure', "When a conflict wall is ordered:\n\n1. Denise Walker opens a change in TekStacks naming the matter.\n2. Remove the walled staff from the matter's Clio group and the matching folder ACL.\n3. Record both in the change, with the ticket.\n", null, 3);
+        $office = $this->space('Office', 'Network, printing and compliance at the firm', "How the office is set up and the steps the staff ask for.\n");
+        $this->page('Office network', "The Downtown Office runs on a FortiGate 40F [[chl-fw01]] and a USW-Lite-16-PoE [[chl-sw01]].\n\n```mermaid\nflowchart LR\n  ISP[Spectrum 500/35] --> FW[chl-fw01]\n  FW --> SW[chl-sw01]\n  SW --> AP[Two U6-Pro access points]\n  SW --> MFP[HP M528 copier]\n  SW --> NAS[DS923+]\n```\n\nGuest Wi-Fi is on VLAN 40 and reaches the internet only.\n", $office, 1);
+        $this->page('Scanning to the document system', "The copier [[CHL-MFP01]] scans to `\\\\chl-nas01\\Scans\\<initials>`. Clio picks files up from there every 5 minutes.\n\nIf scans stop arriving, check the service account password on the copier first; it expires every 180 days.\n", $office, 2);
+        $this->page('Ethics wall procedure', "When a conflict wall is ordered:\n\n1. Denise Walker opens a change in TekStacks naming the matter.\n2. Remove the walled staff from the matter's Clio group and the matching folder ACL.\n3. Record both in the change, with the ticket.\n", $office, 3);
 
         $this->change(['title' => 'Ethics wall for the Northbrook matter', 'reason' => 'Conflict wall ordered by the managing partner.', 'status' => 'done', 'days' => 47, 'by' => 'marcus', 'requested_by' => 'Margaret Hale',
             'targets' => [['kind' => 'group', 'label' => 'Clio group Matter 2291 team'], ['kind' => 'acl', 'label' => '\\\\chl-nas01\\Matters\\2291 Northbrook']]]);
@@ -919,7 +925,7 @@ MD;
     {
         $this->enter($org, 'maplegroveacademy.example');
         $this->on(318);
-        $this->lists(['Main Building', 'Library', 'Gymnasium'], ['Administration', 'Lower School', 'Middle School', 'Specials', 'Facilities']);
+        $this->lists(['Main Building', 'Library', 'Gymnasium', 'Early Learning Center', 'Riverbend Campus'], ['Administration', 'Lower School', 'Middle School', 'Specials', 'Facilities']);
         $this->tagSeries('Maple Grove tags', 'MGA-', 5, 1, 9999);
         $this->orgContacts([['Patricia Lowell', 'Head of school', '(920) 555-0110', false], ['Gregory Tan', 'Business manager', '(920) 555-0111', true]]);
 
@@ -940,7 +946,10 @@ MD;
             ['Fiona McBride', 'Art Teacher', 'Specials', 'Main Building', 132, 200],
         ]);
         $this->locationDetails('Main Building', ['address_line1' => '1400 Maple Grove Road', 'city' => 'Green Bay', 'region' => 'WI', 'postal_code' => '54311', 'country' => 'United States',
-            'phones' => self::phones('(920) 555-0110', '(920) 555-0119')], null);
+            'phones' => self::phones('(920) 555-0110', '(920) 555-0119')]);
+        $this->locationDetails('Library', ['address_line1' => '1410 Maple Grove Road', 'city' => 'Green Bay', 'region' => 'WI', 'postal_code' => '54311', 'country' => 'United States']);
+        $this->locationDetails('Early Learning Center', ['address_line1' => '215 Harbor Lane', 'city' => 'Green Bay', 'region' => 'WI', 'postal_code' => '54301', 'country' => 'United States']);
+        $this->locationDetails('Riverbend Campus', ['address_line1' => '900 Riverbend Drive', 'city' => 'De Pere', 'region' => 'WI', 'postal_code' => '54115', 'country' => 'United States']);
 
         $this->contract('dell-teacher', ['vendor' => 'Dell', 'name' => 'Dell ProSupport, 4 years (teacher laptops)', 'order_number' => 'DL-8120377', 'contract_number' => 'PS-60914482', 'coverage' => 'Next business day onsite', 'bought' => 300, 'years' => 4, 'cost' => 1290]);
         $this->equip([
@@ -973,11 +982,23 @@ MD;
             [5, 'Office printer', 'rj45', 'mode' => 'access', 'native' => 10, 'far' => ['prn', null]]], $vlans);
         $this->ports('fw', [[1, 'wan1', 'rj45', 'is_uplink' => true, 'circuit' => $circuit], [4, 'internal1', 'rj45', 'mode' => 'trunk', 'native' => 99, 'tagged' => [10, 20, 40], 'far' => ['sw', 1]]], $vlans);
         $library = Location::where('name', 'Library')->first();
-        Circuit::create(['vendor_id' => $this->vendors['ATT']->getKey(), 'circuit_id' => 'DF-MGA-0007', 'kind' => 'p2p', 'speed' => '10 Gbps', 'status' => 'active',
-            'a_location_id' => $building->getKey(), 'a_asset_id' => $this->assets['sw']->getKey(), 'z_location_id' => $library->getKey(), 'z_asset_id' => $this->assets['ap2']->getKey(),
-            'installed_on' => now()->toDateString(), 'notes' => 'Dark fiber across the courtyard to the library, owned by the school. Single mode, 2 strands.']);
+        Circuit::create(['owned' => true, 'circuit_id' => 'DF-MGA-0007', 'kind' => 'dark_fiber', 'speed' => '10 Gbps', 'status' => 'active',
+            'a_location_id' => $building->getKey(), 'a_asset_id' => $this->assets['sw']->getKey(), 'z_location_id' => $library->getKey(),
+            'installed_on' => now()->toDateString(), 'notes' => 'Direct burial under the courtyard, 36 inches deep. Single mode, 2 strands.']);
+        // The two campuses across town reach the main building over one Metro Ethernet network.
+        $campus = app(PrivateNetworks::class)->add(null, ['name' => 'Campus network', 'kind' => 'vpls', 'notes' => 'Metro Ethernet from Spectrum.']);
+        foreach ([
+            [$building, '70.VPLS.118420..TWCC', '1 Gbps', 420, $this->assets['fw']],
+            [Location::where('name', 'Early Learning Center')->sole(), '70.VPLS.118421..TWCC', '200 Mbps', 260, null],
+            [Location::where('name', 'Riverbend Campus')->sole(), '70.VPLS.118422..TWCC', '500 Mbps', 310, null],
+        ] as [$site, $id, $speed, $cost, $equipment]) {
+            app(Circuits::class)->add(null, ['vendor_id' => $this->vendors['Spectrum']->getKey(), 'circuit_id' => $id, 'kind' => 'vpls', 'speed' => $speed, 'status' => 'active',
+                'a_location_id' => $site->getKey(), 'a_asset_id' => $equipment?->getKey(), 'private_network_id' => $campus->getKey(),
+                'upstream_circuit_id' => $site->is($building) ? null : $circuit->getKey(),
+                'account_number' => '8352100447261', 'monthly_cost' => $cost, 'installed_on' => now()->toDateString()]);
+        }
         // A 2-post relay rack in the MDF: patch panels on top, the switch under them, the firewall on a shelf.
-        $room = Room::create(['name' => 'MDF', 'location_id' => $building->getKey(), 'floor' => '1', 'notes' => 'Inside the facilities office. Oscar Diaz has the key.']);
+        $room = Room::updateOrCreate(['name' => 'MDF', 'location_id' => $building->getKey()], ['floor' => '1', 'notes' => 'Inside the facilities office. Oscar Diaz has the key.']);
         $rack = Rack::create(['name' => 'MGA-MDF1', 'location_id' => $building->getKey(), 'room_id' => $room->getKey(), 'type' => 'two_post', 'height_u' => 24, 'numbering' => 'bottom',
             'notes' => '2-post relay rack bolted to the floor, ladder rack overhead to the classroom wings.']);
         $this->rackUp($rack, [['pp1', 24, 1, 'half'], ['pp2', 23, 1, 'half'], ['sw', 21, 1, 'half'], ['ups', 1, 2, 'half']], [['Firewall', 18, 2, ['fw']]]);
@@ -998,8 +1019,9 @@ MD;
         ]);
 
         $this->on(300);
-        $this->page('Classroom technology guide', "Every classroom has a projector and a teacher laptop.\n\n- Projectors: Epson PowerLite 1485Fi, wireless casting through the Epson iProjection app.\n- Teacher laptops: Dell Latitude 3540.\n- K to 2 classrooms also have an iPad for the teacher.\n\nReport problems to Oscar Diaz or open a ticket with Summit IT.\n", null, 1);
-        $this->page('Chromebook cart procedures', "Cart A lives in the library. Wendy Larsen checks it out to classes.\n\n1. Count the Chromebooks when the cart comes back.\n2. Plug every one in.\n3. Report damage the same day so it can go in TekStacks.\n", null, 2);
+        $classrooms = $this->space('Classroom technology', 'Projectors, laptops and Chromebook carts', "What every classroom has and how to look after it.\n");
+        $this->page('Classroom technology guide', "Every classroom has a projector and a teacher laptop.\n\n- Projectors: Epson PowerLite 1485Fi, wireless casting through the Epson iProjection app.\n- Teacher laptops: Dell Latitude 3540.\n- K to 2 classrooms also have an iPad for the teacher.\n\nReport problems to Oscar Diaz or open a ticket with Summit IT.\n", $classrooms, 1);
+        $this->page('Chromebook cart procedures', "Cart A lives in the library. Wendy Larsen checks it out to classes.\n\n1. Count the Chromebooks when the cart comes back.\n2. Plug every one in.\n3. Report damage the same day so it can go in TekStacks.\n", $classrooms, 2);
 
         $this->change(['title' => 'Turn on GoGuardian for the Chromebook cart', 'reason' => 'Content filtering required for student devices.', 'status' => 'done', 'days' => 290, 'by' => 'priya', 'targets' => [['kind' => 'equipment', 'record' => 'cb1'], ['kind' => 'other', 'label' => 'Google Admin OU Students/Cart A']]]);
         $this->change(['title' => 'Summer firmware updates for the access points', 'reason' => 'Patch while school is out.', 'status' => 'done', 'days' => 70, 'by' => 'jordan', 'targets' => [['kind' => 'equipment', 'record' => 'ap1'], ['kind' => 'equipment', 'record' => 'ap2'], ['kind' => 'equipment', 'record' => 'ap3']]]);
@@ -1009,6 +1031,13 @@ MD;
             "1. Sign out.\n2. Press Ctrl + Alt + Shift + R.\n3. Choose Restart, then Powerwash.\n4. Sign in once with the enrollment account so it re-enrolls in Google Admin.\n");
         $this->on(200);
         $this->checklist($this->template('Employee onboarding'), $this->people['Fiona McBride'], 99, 'jordan');
+
+        $this->on(20);
+        $planned = app(Circuits::class)->add(null, ['vendor_id' => $this->vendors['Spectrum']->getKey(), 'kind' => 'internet', 'internet_service' => 'dedicated', 'speed' => '2 Gbps / 2 Gbps', 'status' => 'planned',
+            'a_location_id' => $building->getKey(), 'a_asset_id' => $this->assets['fw']->getKey(), 'replaces_circuit_id' => $circuit->getKey(), 'monthly_cost' => 340,
+            'planned_install_on' => $this->realNow->copy()->addDays(200)->toDateString(), 'notes' => 'Goes live before the AT&T contract ends. Spectrum brings the fiber in through the MDF.']);
+        app(RecordFiles::class)->attach(null, $planned, $this->upload('Spectrum install order.txt', 'Install order for the new internet circuit.',
+            "Install order\n\nCustomer: Maple Grove Academy\nSite: 1400 Maple Grove Road, Green Bay, WI 54311\nService: Dedicated internet, 2 Gbps / 2 Gbps\nMonthly: $340.00\nBuilding entry: MDF, first floor, facilities office\nSite contact: Oscar Diaz, facilities manager\n", 'text/plain'));
 
         $this->tasks([
             ['Order a replacement screen for Chromebook 7', 2, 'jordan', null],
@@ -1033,7 +1062,7 @@ MD;
             ['Chris Navarro', 'Help Desk Technician', 'Service desk', 'Summit HQ', 14, 420],
         ]);
         $this->locationDetails('Summit HQ', ['address_line1' => '300 North Corporate Drive', 'address_line2' => 'Suite 120', 'city' => 'Brookfield', 'region' => 'WI',
-            'postal_code' => '53045', 'country' => 'United States', 'phone' => '(262) 555-0199'], null);
+            'postal_code' => '53045', 'country' => 'United States', 'phone' => '(262) 555-0199']);
 
         $fd = ['USB-C charger', 'Wireless mouse'];
         $this->equip([
@@ -1056,7 +1085,7 @@ MD;
         Circuit::create(['vendor_id' => $this->vendors['Spectrum']->getKey(), 'circuit_id' => 'SBI-10442093', 'kind' => 'internet', 'speed' => '1 Gbps / 35 Mbps', 'status' => 'active',
             'a_location_id' => $hq->getKey(), 'a_asset_id' => $this->assets['fw']->getKey(), 'account_number' => '8352100119870', 'monthly_cost' => 199.99, 'installed_on' => now()->toDateString()]);
         // An open 4-post frame: the network up top, the bench NAS and firewall on a shelf, room left for client builds.
-        $room = Room::create(['name' => 'Network closet', 'location_id' => $hq->getKey(), 'floor' => '1', 'notes' => 'Next to the bench. Spare rack space is used to burn in client servers.']);
+        $room = Room::updateOrCreate(['name' => 'Network closet', 'location_id' => $hq->getKey()], ['floor' => '1', 'notes' => 'Next to the bench. Spare rack space is used to burn in client servers.']);
         $rack = Rack::create(['name' => 'SIT-R1', 'location_id' => $hq->getKey(), 'room_id' => $room->getKey(), 'type' => 'four_post', 'height_u' => 18, 'numbering' => 'bottom', 'depth_in' => 30,
             'notes' => '18U open frame on casters.']);
         $this->rackUp($rack, [['sw', 18, 1, 'half'], ['ups', 1, 2, 'full']], [['Firewall and NAS', 15, 2, ['fw', 'nas']]]);
@@ -1098,7 +1127,7 @@ MD;
         ]);
 
         $this->on(990);
-        $internal = $this->page('Internal', "How Summit IT works.\n", null, 1);
+        $internal = $this->space('Internal', 'Our own runbooks, standards and on call schedule', "How Summit IT works.\n");
         $this->page('Client onboarding runbook', "## Week one\n\n1. Add the client in TekStacks and set up their tag series.\n2. Walk the site: photograph every closet, record racks, switches and circuits.\n3. Import employees from Entra or the spreadsheet.\n4. Tag and add every computer, with serial and warranty.\n\n## Week two\n\n1. Document VLANs and subnets.\n2. Write the network overview page with a diagram.\n3. Add domains, certificates and subscriptions to Services so renewals show on the calendar.\n\n```mermaid\nflowchart LR\n  A[Signed agreement] --> B[Site walk]\n  B --> C[Equipment and people]\n  C --> D[Network]\n  D --> E[Services and renewals]\n  E --> F[Handover meeting]\n```\n", $internal, 1);
         $this->page('Standard laptop build', "Every laptop we deploy gets:\n\n- Windows 11 Pro, latest feature update\n- Intune enrollment and BitLocker, key escrowed to Entra\n- NinjaOne agent and Bitdefender\n- Microsoft 365 apps and Adobe Acrobat Reader\n\nUse the **Computer setup** checklist on the equipment page.\n", $internal, 2);
         $this->page('On call rotation', "| Week | Primary | Backup |\n| --- | --- | --- |\n| 1 | Priya Raman | Marcus Chen |\n| 2 | Jordan Ellis | Priya Raman |\n| 3 | Chris Navarro | Jordan Ellis |\n| 4 | Marcus Chen | Dana Whitfield |\n\nThe on call phone forwards from (262) 555-0199 after 6 PM.\n", $internal, 3);
@@ -1168,7 +1197,8 @@ MD;
      */
     private const COORDINATES = [
         'Main Office' => [43.3872, -87.8756], 'Westside Clinic' => [43.3885, -87.8990], 'Downtown Office' => [43.0747, -89.3843],
-        'Main Building' => [44.4950, -88.0700], 'Summit HQ' => [43.0606, -88.1065],
+        'Main Building' => [44.4950, -88.0700], 'Library' => [44.4958, -88.0682],
+        'Early Learning Center' => [44.5190, -88.0198], 'Riverbend Campus' => [44.4489, -88.0604], 'Summit HQ' => [43.0606, -88.1065],
         'Headquarters' => [40.4842, -88.9937], 'Operations Center' => [40.4560, -88.9600], 'Northgate Branch' => [40.5300, -88.9800],
         'Riverside Branch' => [40.4500, -89.0600], 'Lakeview Branch' => [40.5560, -88.8900], 'Cedar Hollow Branch' => [40.3900, -88.9200],
         'Prairie Data Center' => [40.4930, -88.9280],
@@ -1418,22 +1448,23 @@ MD;
             ...array_map(fn (string $label, string $number) => ['label' => $label, 'number' => $number, 'kind' => 'fax'], array_keys($faxes), $faxes)];
     }
 
-    /** Each branch's address, phones, branch manager and charter branch number, a custom field for locations. */
+    /** Each branch's address, phones, and its charter branch number and branch manager, custom fields for locations. */
     private function creditUnionLocations(): void
     {
         $this->on(812);
         AssetField::create(['label' => 'Branch number', 'kind' => FieldKind::Text->value, 'applies_to' => 'location', 'help' => 'The number the NCUA and the core system use.', 'sort' => 1]);
+        AssetField::create(['label' => 'Branch manager', 'kind' => FieldKind::Employee->value, 'applies_to' => 'location', 'sort' => 2]);
         AssetField::create(['label' => 'Contract end', 'kind' => FieldKind::Date->value, 'applies_to' => 'vendor', 'help' => 'When the current agreement ends.', 'sort' => 2]);
         $postal = ['Bramwell' => '61701', 'Northgate' => '61704', 'Riverside' => '61705', 'Lakeview' => '61710', 'Cedar Hollow' => '61722'];
         $i = 0;
         foreach (self::BRANCHES as $key => [$name, $code, , $address]) {
             [$street, $city] = array_map('trim', explode(',', $address));
-            $manager = Employee::where('location_id', Location::where('name', $name)->value('id'))->where('job_title', 'Branch Manager')->value('name')
-                ?? ['hq' => 'Angela Whitmore', 'ops' => null][$key] ?? null;
+            $manager = Employee::where('location_id', Location::where('name', $name)->value('id'))->where('job_title', 'Branch Manager')->value('public_id')
+                ?? ($key === 'hq' ? Employee::where('name', 'Angela Whitmore')->value('public_id') : null);
             $this->locationDetails($name, ['address_line1' => $street, 'city' => $city, 'region' => 'IL', 'postal_code' => $postal[$city] ?? '61701', 'country' => 'United States',
                 'phones' => self::phones(sprintf('(309) 555-01%02d', 10 + $i * 10), sprintf('(309) 555-01%02d', 19 + $i * 10), $key === 'ng' ? ['Member support fax' => sprintf('(309) 555-01%02d', 18 + $i * 10)] : []),
-                'custom' => ['branch_number' => sprintf('%03d', $i + 1)],
-                'notes' => $key === 'ops' ? 'Back office only: no member traffic. Data closet on the ground floor, badge access.' : null], $manager);
+                'custom' => ['branch_number' => sprintf('%03d', $i + 1), ...($manager === null ? [] : ['branch_manager' => $manager])],
+                'notes' => $key === 'ops' ? 'Back office only: no member traffic. Data closet on the ground floor, badge access.' : null]);
             $i++;
         }
         $this->vendors['Alkami']->update(['custom' => ['contract_end' => $this->realNow->copy()->addMonths(14)->toDateString()]]);
@@ -1441,14 +1472,13 @@ MD;
     }
 
     /**
-     * A demo location's details, its manager named by the employee's name.
+     * Fills in a demo location's details.
      *
      * @param  array<string, mixed>  $details
      */
-    private function locationDetails(string $name, array $details, ?string $manager): void
+    private function locationDetails(string $name, array $details): void
     {
-        Location::where('name', $name)->firstOrFail()->fill([...$details,
-            'manager_employee_id' => $manager === null ? null : Employee::where('name', $manager)->value('id')])->forceFill(self::placed($name))->save();
+        Location::where('name', $name)->firstOrFail()->fill($details)->forceFill(self::placed($name))->save();
     }
 
     /** One person as the directory sync brings them in from the All Staff group. */
@@ -1632,7 +1662,7 @@ MD;
         // The Operations Center server room and its rack.
         $this->on(700);
         [$opsLocation, $opsVlans] = $sites['ops'];
-        $room = Room::create(['name' => 'Server room', 'location_id' => $opsLocation->getKey(), 'floor' => '1', 'notes' => 'Badge access, IT only. FM-200 suppression, two CRAC units.']);
+        $room = Room::updateOrCreate(['name' => 'Server room', 'location_id' => $opsLocation->getKey()], ['floor' => '1', 'notes' => 'Badge access, IT only. FM-200 suppression, two CRAC units.']);
         $rack = Rack::create(['name' => 'OPS-R1', 'location_id' => $opsLocation->getKey(), 'room_id' => $room->getKey(), 'type' => 'enclosed', 'height_u' => 42, 'numbering' => 'bottom', 'depth_in' => 42]);
         $place = app(RackPlacement::class);
         foreach ([['upsa', 1, 2], ['upsb', 3, 2], ['san', 6, 2], ['srv1', 9, 1], ['srv2', 10, 1], ['srv3', 11, 1], ['nas', 13, 2], ['opscon', 38, 1], ['opsfw', 40, 1], ['opssw', 42, 1]] as [$key, $u, $units]) {
@@ -1851,22 +1881,19 @@ MD;
 
         // Documentation.
         $this->on(700);
-        $policies = $this->page('Policies and plans', "Plans the examiners ask for. Reviewed every year by the IT steering committee.\n", null, 1);
+        $compliance = $this->space('Compliance', 'Policies, plans and exam preparation', "What the examiners ask for, in one place.\n");
+        $policies = $this->page('Policies and plans', "Plans the examiners ask for. Reviewed every year by the IT steering committee.\n", $compliance, 1);
         $this->page('Incident response plan', $this->incidentResponseDoc(), $policies, 1);
         $this->page('Disaster recovery runbook', $this->disasterRecoveryDoc(), $policies, 2);
         $this->on(60);
         $this->page('Exam preparation checklist', "Get ready for the NCUA examination and the annual IT audit.\n\n## Six weeks out\n\n- [x] Pull the equipment list from TekStacks and confirm every item has an owner and location\n- [x] Export the change log for the last 12 months\n- [ ] Confirm the incident response plan was tested this year\n- [ ] Collect the latest penetration test report and remediation status\n\n## Four weeks out\n\n- [ ] Board approved information security program, signed\n- [ ] Vendor management reviews for core processor, digital banking and ATM vendor\n- [ ] KnowBe4 training completion report, all staff\n- [ ] Access review for the core system, signed by department heads\n\n## Two weeks out\n\n- [ ] Backup restore test results from Veeam\n- [ ] Firewall rule review with change tickets\n- [ ] List of staff who left this year, with dates their access was removed\n", $policies, 3);
         $this->on(690);
-        $network = $this->page('Network', "How the network is built and why.\n", null, 2);
+        $infrastructure = $this->space('Infrastructure', 'Network, servers and branches', "How the systems behind every branch are built.\n");
+        $network = $this->page('Network', "How the network is built and why.\n", $infrastructure, 2);
         $this->page('Branch network standard', $this->branchStandardDoc(), $network, 1);
         $this->page('Branch directory', collect(self::BRANCHES)->map(fn ($b) => "| {$b[0]} | {$b[1]} | {$b[3]} | 10.{$b[2]}.0.0/16 |")->prepend("| Site | Code | Address | Range |\n| --- | --- | --- | --- |")->join("\n")."\n", $network, 2);
         $this->page('Operations Center server room', "Rack OPS-R1 holds the Hyper-V cluster ([[OPS-HV01]], [[OPS-HV02]], [[OPS-HV03]]), the SAN [[ops-san01]] and the backup repository [[ops-bak01]].\n\nEach device has two power supplies: A side from [[ops-ups-a]] on circuit 21, B side from [[ops-ups-b]] on circuit 22. Runtime at normal load is about 35 minutes; the generator starts within 30 seconds.\n", $network, 3);
 
-        // Folders and pins: each top page filed in a folder, its subpages with it, and two pinned.
-        $compliance = app(Folders::class)->create(null, 'Compliance', null);
-        $infrastructure = app(Folders::class)->create(null, 'Infrastructure', null);
-        app(SavePage::class)->move(null, $policies, $compliance);
-        app(SavePage::class)->move(null, $network, $infrastructure);
         foreach (['Incident response plan', 'Branch directory'] as $title) {
             app(SavePage::class)->pin(null, DocPage::where('title', $title)->sole());
         }
@@ -2323,9 +2350,21 @@ MD;
         }
     }
 
-    private function page(string $title, string $body, ?DocPage $parent, int $sort): DocPage
+    /** A documentation space whose home page reads $body. */
+    private function space(string $name, string $description, string $body): DocSpace
     {
-        return app(SavePage::class)(null, new DocPage, $title, $body, $parent, $this->userAt((int) now()->diffInDays($this->realNow, true)), $sort);
+        $by = $this->userAt((int) now()->diffInDays($this->realNow, true));
+        $space = app(Spaces::class)->create(null, $name, $description, $by);
+        app(SavePage::class)(null, $space->homePage, $name, $body, null, $by);
+
+        return $space;
+    }
+
+    /** A page at the top of a space, or under another page. */
+    private function page(string $title, string $body, DocSpace|DocPage $in, int $sort): DocPage
+    {
+        return app(SavePage::class)(null, new DocPage, $title, $body, $in instanceof DocPage ? $in : null, $this->userAt((int) now()->diffInDays($this->realNow, true)), $sort,
+            space: $in instanceof DocSpace ? $in : null);
     }
 
     /**
@@ -2440,12 +2479,12 @@ MD;
         app(SaveFile::class)->snippet(null, null, $name, $description, [['name' => $file, 'language' => $language, 'content' => $content]], $this->userAt((int) now()->diffInDays($this->realNow, true)));
     }
 
-    private function upload(string $name, string $description, string $content, string $mime): void
+    private function upload(string $name, string $description, string $content, string $mime): File
     {
         $path = tempnam(sys_get_temp_dir(), 'demo');
         file_put_contents($path, $content);
         try {
-            app(SaveFile::class)->upload(null, null, new UploadedFile($path, $name, $mime, null, true), $this->userAt((int) now()->diffInDays($this->realNow, true)), $name, $description);
+            return app(SaveFile::class)->upload(null, null, new UploadedFile($path, $name, $mime, null, true), $this->userAt((int) now()->diffInDays($this->realNow, true)), $name, $description);
         } finally {
             @unlink($path);
         }

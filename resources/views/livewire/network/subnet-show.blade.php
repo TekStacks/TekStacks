@@ -25,7 +25,7 @@
 
     <div class="grid gap-6 lg:grid-cols-3">
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800 lg:col-span-2">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Settings</h2>
+            <x-heading :level="2" title="Settings" flush />
             <dl class="mt-3 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
                 <div><dt class="text-xs text-gray-500">Gateway</dt><dd class="font-mono text-gray-800 dark:text-gray-100">{{ $subnet->gateway ?? 'None' }}</dd></div>
                 <div><dt class="text-xs text-gray-500">DNS servers</dt><dd class="font-mono text-gray-800 dark:text-gray-100">{{ $subnet->dns_servers ?? 'None' }}</dd></div>
@@ -38,14 +38,14 @@
         </section>
 
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Recorded</h2>
+            <x-heading :level="2" title="Recorded" flush />
             <p class="mt-2 text-gray-800 dark:text-gray-100">{{ $fill }}</p>
             @if ($percent !== null)
                 <div class="mt-2 h-2 rounded-full bg-gray-100 dark:bg-gray-700">
                     <div class="h-2 rounded-full {{ $percent >= 90 ? 'bg-red-500' : ($percent >= 75 ? 'bg-yellow-500' : 'bg-blue-600') }}" style="width: {{ $percent }}%"></div>
                 </div>
             @endif
-            <h2 class="mt-5 text-sm font-semibold text-gray-500 dark:text-gray-400">Next free</h2>
+            <x-heading :level="2" title="Next free" flush class="mt-5" />
             @if ($free === [])
                 <p class="mt-2 text-sm text-gray-500">No free address outside the DHCP pool.</p>
             @else
@@ -69,7 +69,7 @@
     @if ($children->isNotEmpty())
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
             <div class="flex items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Subnets inside</h2>
+                <x-heading :level="2" title="Subnets inside" flush />
                 {{ $this->addSubnetAction }}
             </div>
             <ul class="mt-3 divide-y divide-gray-100 text-sm dark:divide-gray-700/60">
@@ -81,7 +81,7 @@
                     </li>
                 @endforeach
             </ul>
-            <h3 class="mt-4 text-xs font-semibold text-gray-500 dark:text-gray-400">Free</h3>
+            <x-heading :level="3" title="Free" flush class="mt-4" />
             @if ($freeBlocks === [])
                 <p class="mt-1 text-sm text-gray-500">Every address is in a subnet.</p>
             @else
@@ -103,7 +103,7 @@
 
     <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
         <div class="flex items-center justify-between gap-2">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Named ranges</h2>
+            <x-heading :level="2" title="Named ranges" flush />
             <div class="flex items-center gap-2">
                 @if ($children->isEmpty()){{ $this->addSubnetAction }}@endif
                 {{ $this->addRangeAction }}

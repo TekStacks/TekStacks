@@ -449,6 +449,23 @@ body .cm-tooltip.cm-completionInfo {
     background: rgb(17 24 39 / 0.9);
     color: var(--color-gray-100);
 }
+/* A location no circuit matching the filters reaches: a gray pin and name, still readable. */
+.circuit-map-marker.is-faded .circuit-map-pin {
+    background: var(--color-gray-400);
+    box-shadow: none;
+}
+.circuit-map-marker.is-faded .circuit-map-label {
+    background: var(--color-white);
+    color: var(--color-gray-500);
+    box-shadow: none;
+}
+.dark .circuit-map-marker.is-faded .circuit-map-pin {
+    background: var(--color-gray-600);
+}
+.dark .circuit-map-marker.is-faded .circuit-map-label {
+    background: var(--color-gray-900);
+    color: var(--color-gray-400);
+}
 .circuit-map-cross {
     font-size: 1.75rem;
     font-weight: 700;
@@ -467,9 +484,12 @@ body .cm-tooltip.cm-completionInfo {
     color: var(--color-gray-800);
     border: 1px solid var(--color-gray-200);
     border-radius: 0.5rem;
-    padding: 0.625rem 0.75rem;
+    padding: 0;
     box-shadow: 0 6px 16px rgb(0 0 0 / 0.18);
     font-family: inherit;
+}
+.circuit-map-popup-body {
+    padding: 0.625rem 0.75rem;
 }
 .maplibregl-popup.circuit-map-popup .maplibregl-popup-tip {
     border-top-color: var(--color-white) !important;
@@ -502,9 +522,10 @@ body .cm-tooltip.cm-completionInfo {
 .dark .circuit-map-popup-image {
     background: var(--color-gray-700);
 }
+/* The margin keeps the title and its focus ring clear of the close button. */
 .circuit-map-popup-title {
     display: block;
-    padding-right: 1rem;
+    margin-right: 1rem;
     font-size: 0.8125rem;
     font-weight: 600;
     line-height: 1.25;
@@ -548,6 +569,36 @@ body .cm-tooltip.cm-completionInfo {
 .dark .circuit-map-popup-status.is-active { color: var(--color-green-400); }
 .dark .circuit-map-popup-status.is-planned { color: var(--color-sky-300); }
 .dark .circuit-map-popup-status.is-disconnected { color: var(--color-red-400); }
+
+/* On a map too narrow for a full size popup, as on a phone, a popup takes at most two thirds of the width and half of
+   the height, so it fits on whichever side of its pin MapLibre opens it. A longer one scrolls under its close button. */
+.ts-map {
+    container-type: size;
+}
+@container (max-width: 480px) {
+    .maplibregl-popup.circuit-map-popup {
+        z-index: 3;
+        max-width: calc((100cqw - 2rem) * 2 / 3) !important;
+    }
+    .maplibregl-popup.circuit-map-popup .maplibregl-popup-content {
+        display: flex;
+        min-width: 0;
+        max-height: calc(50cqh - 2rem);
+        overflow-wrap: anywhere;
+    }
+    /* No background on the box that scrolls: Chrome paints it a second time, over the map above the popup. */
+    .circuit-map-popup-body {
+        flex: 1;
+        min-width: 0;
+        overflow-y: auto;
+        scroll-padding-top: 1.75rem;
+    }
+    .maplibregl-popup.circuit-map-popup .maplibregl-popup-close-button {
+        height: 1.5rem;
+        border-top-right-radius: inherit;
+        background: inherit;
+    }
+}
 
 /* MapLibre's controls (zoom and the map type switch) as one family in the app's colors. `.ts-map` is on
    the map's container, so these win over MapLibre's own stylesheet, which loads after this one. */
@@ -706,4 +757,52 @@ body .cm-tooltip.cm-completionInfo {
 .dark .ts-crepe .ts-ref {
     background: color-mix(in oklab, var(--color-blue-500) 20%, transparent);
     color: var(--color-blue-300);
+}
+
+/* A documentation page's headings: each lands below the page header when its link is opened, and
+   shows that link in the margin beside it. The typography plugin's spacing between a heading and its neighbors is kept. */
+.doc-heading {
+    position: relative;
+    scroll-margin-top: 5.5rem;
+}
+/* The page header is two rows tall on a phone. */
+@media (max-width: 639px) {
+    .doc-heading {
+        scroll-margin-top: 8rem;
+    }
+}
+.prose > .doc-heading:first-child > :first-child,
+.prose .doc-heading:not(:has(> h1)) + *,
+.prose .doc-heading:not(:has(> h1)) + .doc-heading > :first-child {
+    margin-top: 0;
+}
+.prose .doc-heading-link {
+    position: absolute;
+    top: 0;
+    left: -1.5rem;
+    display: flex;
+    width: 1.5rem;
+    height: 2rem;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-gray-500);
+    font-weight: 500;
+    text-decoration: none;
+    opacity: 0;
+}
+.prose .doc-heading-link::before {
+    content: '#';
+}
+.dark .prose .doc-heading-link {
+    color: var(--color-gray-400);
+}
+.doc-heading:hover > .doc-heading-link,
+.doc-heading-link:focus-visible {
+    opacity: 1;
+}
+/* A touch screen has no hover to show it. */
+@media (hover: none) {
+    .prose .doc-heading-link {
+        opacity: 1;
+    }
 }

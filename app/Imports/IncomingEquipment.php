@@ -40,6 +40,17 @@ final class IncomingEquipment
     }
 
     /**
+     * The statuses equipment can be given, by name: none that comes with an assignment or a disposal. Null for any other
+     * field.
+     *
+     * @return array<string, string>|null
+     */
+    public static function options(string $field): ?array
+    {
+        return $field === 'status' ? Status::query()->active()->whereNull('role')->orderBy('sort')->orderBy('name')->pluck('name', 'name')->all() : null;
+    }
+
+    /**
      * Each MAC address a row gives is one, and its label at most 60 characters.
      *
      * @return array<string, list<mixed>>

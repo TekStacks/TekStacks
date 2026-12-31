@@ -1,30 +1,26 @@
 <div class="space-y-6">
     <div class="flex flex-wrap items-start justify-between gap-4">
         <x-heading title="Review the import" class="mb-0!">
-            <p>Each row of the file, as it was read. Open a row with its pencil or plus to type a value, or to compare it with the record it changes and copy a current value over the imported one. Every edit and decision is saved as you leave the field, and anyone else reviewing this import sees it.</p>
+            <p>Each row of the file, as it was read. Open a row with its pencil or plus to type a value, or to compare it with the record it changes and copy a current value over the imported one. Every edit and decision is saved as you leave the field, and anyone else reviewing this import sees it. To give many rows the same value, tick them and press Set a field.</p>
             <p>Where the record and the file hold different values, choose Keep existing or Use imported. A blank field on the record is filled either way, and a blank in the file never clears a value. A row that matches two records waits for you to pick one, or to create it as new.</p>
             <p>Nothing is written to records from this page. Review changes shows what completing the import writes, and completes it. Export CSV downloads every row as it stands, and Discard import deletes the rows and writes nothing.</p>
         </x-heading>
         <div class="flex flex-wrap items-center gap-2">
             <x-filament::button tag="a" color="gray" :href="route('incoming.index')">Incoming updates</x-filament::button>
-            @if (! $allClients && $batch->state === 'done')
+            @if ($batch->state === 'done')
                 <x-filament::button color="gray" wire:click="exportCsv">Export CSV</x-filament::button>
                 {{ $this->discardAction }}
             @endif
-            @if (! $allClients && in_array($batch->state, ['done', 'completing', 'completed'], true))
+            @if (in_array($batch->state, ['done', 'completing', 'completed'], true))
                 <x-filament::button tag="a" :href="route('incoming.imports.changes', $batch)">Review changes</x-filament::button>
             @endif
         </div>
     </div>
     <p class="text-sm text-gray-500 dark:text-gray-400">
-        {{ \Illuminate\Support\Str::ucfirst($records) }} from a spreadsheet{{ $allClients ? '' : ', '.\Illuminate\Support\Number::format($tabs['all']).' '.str('row')->plural($tabs['all']) }}{{ $batch->startedBy ? ', imported by '.$batch->startedBy->name : '' }} on {{ $batch->created_at->local()->format('M j, g:i A') }}
+        {{ \Illuminate\Support\Str::ucfirst($records) }} from a spreadsheet{{ ', '.\Illuminate\Support\Number::format($tabs['all']).' '.str('row')->plural($tabs['all']) }}{{ $batch->startedBy ? ', imported by '.$batch->startedBy->name : '' }} on {{ $batch->created_at->local()->format('M j, g:i A') }}
     </p>
 
-    @if ($allClients)
-        <x-filament::callout color="warning" heading="Pick a client">
-            <x-slot name="description">This import belongs to {{ $batch->organization?->name }}. Pick {{ $batch->organization?->name }} in the switcher, then open it from Incoming updates, Imports to review.</x-slot>
-        </x-filament::callout>
-    @elseif ($batch->state !== 'done')
+    @if ($batch->state !== 'done')
         {{-- Discarding removes the button that had focus, so focus moves here. --}}
         <div tabindex="-1" class="focus:outline-none" x-data x-on:import-focus.window="setTimeout(() => $el.focus(), 100)">
         <x-filament::callout color="gray" :heading="match ($batch->state) { 'completing' => 'This import is being completed', 'completed' => 'This import was completed', 'discarded' => 'This import was discarded', 'expired' => 'This import expired', default => 'This import is still being read' }">
@@ -61,6 +57,25 @@
                 {{ $this->keepAllExistingAction }}
                 {{ $this->useAllImportedAction }}
             </div>
+
+            @if ($onPage !== [] || $ticked !== [])
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-gray-200 px-4 py-2 text-sm text-gray-600 dark:border-gray-700/60 dark:text-gray-300">
+                    <label class="flex items-center gap-2 py-1 font-medium">
+                        <input type="checkbox" class="form-checkbox focus-visible:ring-2! focus-visible:ring-blue-500! focus-visible:ring-offset-2! dark:focus-visible:ring-offset-gray-800!" wire:model.live="pageTicked" data-focus="tick-page" @disabled($onPage === [])>
+                        Tick this page
+                    </label>
+                    <span class="mr-auto" role="status">{{ $ticked === [] ? 'No rows ticked' : \Illuminate\Support\Number::format(count($ticked)).' '.str('row')->plural(count($ticked)).' ticked' }}{{ $tickedElsewhere === 0 ? '' : ', '.\Illuminate\Support\Number::format($tickedElsewhere).' of them not on this page' }}</span>
+                    <div class="flex flex-wrap items-center gap-2">
+                        @if ($pages > 1)
+                            <x-filament::button color="gray" size="sm" wire:click="tickAll">Tick all {{ \Illuminate\Support\Number::format($tickable) }} rows on every page</x-filament::button>
+                        @endif
+                        @if ($ticked !== [])
+                            <x-filament::button color="gray" size="sm" wire:click="untickAll">Untick all</x-filament::button>
+                        @endif
+                        {{ $this->setFieldAction }}
+                    </div>
+                </div>
+            @endif
 
             @if ($visible->isEmpty())
                 <p class="px-4 py-10 text-center text-sm text-gray-500 dark:text-gray-400">No rows to show.</p>

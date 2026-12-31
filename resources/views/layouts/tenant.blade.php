@@ -60,7 +60,7 @@
                     @if ($billingTenant->managesClients() && ! request()->routeIs('clients.*', 'users.*', 'roles.*', 'settings', 'settings.*', 'domains.*', 'storage.settings', 'billing', 'billing.*'))
                         <p class="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-blue-600 dark:text-blue-400">
                             <x-filament::icon icon="heroicon-m-building-office-2" class="h-4 w-4" />
-                            {{ app(\App\Tenancy\Tenancy::class)->viewingAllOrganizations() ? 'All clients' : app(\App\Tenancy\Tenancy::class)->organization()->name }}
+                            {{ app(\App\Tenancy\Tenancy::class)->organization()->name }}
                         </p>
                     @endif
                     {{ $slot }}

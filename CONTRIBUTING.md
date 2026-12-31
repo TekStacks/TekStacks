@@ -26,8 +26,8 @@ A security problem never goes in a public issue. [SECURITY.md](SECURITY.md) says
 2. Fork the repository and make your change on a branch of your fork.
 3. Follow [CODING_STANDARDS.md](CODING_STANDARDS.md), and use the words in [GLOSSARY.md](GLOSSARY.md) for the things
    TekStacks tracks. Format the PHP with `vendor/bin/pint`.
-4. Add or update tests for what you changed, and run `php artisan test` and `npm test`. Every feature test that writes
-   asserts the audit entry it produced.
+4. Add or update tests for what you changed, and run `php artisan test` and `npm test`. Every kind of write has
+   one test that asserts its audit entry.
 5. Keep each commit to one change with a one line subject.
 6. Open a pull request against `main`. Say what it changes and why, and link the issue it addresses.
 

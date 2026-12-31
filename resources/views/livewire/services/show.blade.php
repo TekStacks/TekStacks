@@ -34,26 +34,26 @@
 
     <div class="grid gap-6 lg:grid-cols-3">
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800 lg:col-span-2">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Details</h2>
+            <x-heading :level="2" title="Details" flush />
             <dl class="mt-3 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
                 @foreach ($details as $item)
                     <div><dt class="text-xs text-gray-500">{{ $item['label'] }}</dt><dd class="text-gray-800 dark:text-gray-100">@if ($item['url'])<a href="{{ $item['url'] }}" class="text-blue-600 hover:underline dark:text-blue-400">{{ $item['value'] }}</a>@else{{ $item['value'] }}@endif</dd></div>
                 @endforeach
             </dl>
             @if ($service->kind === 'certificate' && $service->hostnameList())
-                <h3 class="mt-5 text-xs text-gray-500">Covers</h3>
+                <x-heading :level="3" title="Covers" flush class="mt-5" />
                 <ul class="mt-1 font-mono text-sm">
                     @foreach ($service->hostnameList() as $hostname)<li>{{ $hostname }}</li>@endforeach
                 </ul>
             @endif
             @if ($service->kind === 'domain' && filled($service->nameservers))
-                <h3 class="mt-5 text-xs text-gray-500">Nameservers</h3>
+                <x-heading :level="3" title="Nameservers" flush class="mt-5" />
                 <ul class="mt-1 font-mono text-sm break-all">
                     @foreach (explode("\n", $service->nameservers) as $nameserver)<li>{{ $nameserver }}</li>@endforeach
                 </ul>
             @endif
             @if ($service->dnsDomains->isNotEmpty())
-                <h3 class="mt-5 text-xs text-gray-500">DNS for</h3>
+                <x-heading :level="3" title="DNS for" flush class="mt-5" />
                 <ul class="mt-1 space-y-1 text-sm">
                     @foreach ($service->dnsDomains as $domain)<li><a href="{{ route('services.show', $domain) }}" class="text-blue-600 hover:underline dark:text-blue-400">{{ $domain->name }}</a></li>@endforeach
                 </ul>
@@ -62,7 +62,7 @@
                 <p class="mt-5 whitespace-pre-line text-sm">{{ $service->notes }}</p>
             @endif
             @if ($relatedDocs->isNotEmpty())
-                <h3 class="mt-5 text-xs text-gray-500">Related documentation</h3>
+                <x-heading :level="3" title="Related documentation" flush class="mt-5" />
                 <ul class="mt-1 space-y-1 text-sm">
                     @foreach ($relatedDocs as $page)
                         <li>
@@ -75,7 +75,7 @@
         </section>
 
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">{{ $service->kind === 'domain' ? 'Registrar' : 'Purchased from' }}</h2>
+            <x-heading :level="2" :title="$service->kind === 'domain' ? 'Registrar' : 'Purchased from'" flush />
             <dl class="mt-3 space-y-3 text-sm">
                 <div><dt class="text-xs text-gray-500">Vendor</dt><dd class="text-gray-800 dark:text-gray-100">@if ($service->vendor && auth()->user()->can('assets.view'))<a href="{{ route('vendors.show', $service->vendor) }}" class="hover:underline">{{ $service->vendor->name }}</a>@else{{ $service->purchasedFrom() ?? 'Not recorded' }}@endif</dd></div>
                 @if ($service->account_number)<div><dt class="text-xs text-gray-500">Account number</dt><dd class="font-mono text-gray-800 dark:text-gray-100">{{ $service->account_number }}</dd></div>@endif
@@ -91,7 +91,7 @@
         @if (\App\Services\Checks\CheckService::checks($service))
             <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                    <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">{{ $service->kind === 'certificate' ? 'Certificate check' : 'Registration check' }}</h2>
+                    <x-heading :level="2" :title="$service->kind === 'certificate' ? 'Certificate check' : 'Registration check'" flush />
                     {{ $this->checkNowAction }}
                 </div>
                 @if (! $service->checked_at)
@@ -116,7 +116,7 @@
 
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Reminders</h2>
+                <x-heading :level="2" title="Reminders" flush />
                 <div class="flex flex-wrap items-center gap-2 whitespace-nowrap">
                     @foreach (['remindMe' => $this->remindMeAction, 'chooseSubscribers' => $this->chooseSubscribersAction, 'reminders' => $this->remindersAction] as $name => $action)
                         @if ($action->isVisible())

@@ -121,8 +121,8 @@ class VaultIndex extends Component implements HasActions, HasSchemas, HasTable
             ]))
             ->headerActions([
                 Action::make('create')->label('Add a secret')->modalWidth('3xl')
-                    ->visible(fn () => auth()->user()->can('secrets.manage') && ! app(Tenancy::class)->viewingAllOrganizations() && ! $this->sealsInBrowser())
-                    ->modalDescription('For a secret that belongs to the company, not one record. To put one on equipment, software, a service, a circuit, a virtual machine or a client, add it on that page.')
+                    ->visible(fn () => auth()->user()->can('secrets.manage') && ! $this->sealsInBrowser())
+                    ->modalDescription(fn () => 'For a secret that belongs to the company, not one record. To put one on equipment, software, a service, a circuit'.(app(Tenancy::class)->tenant()->managesClients() ? ', a virtual machine or a client' : ' or a virtual machine').', add it on that page.')
                     ->schema(SecretForm::schema())
                     ->action(function (array $data) {
                         $secret = app(Vault::class)->save(auth()->user(), app(Tenancy::class)->tenant(), new Secret, SecretForm::attributes($data), SecretForm::parts($data), auth()->user());
@@ -131,7 +131,7 @@ class VaultIndex extends Component implements HasActions, HasSchemas, HasTable
                 $this->exportAction(),
             ])
             ->emptyStateHeading('No secrets yet')
-            ->emptyStateDescription('Add a secret on the equipment, software, service, circuit, virtual machine or client it belongs to, or here for one that belongs to the company.');
+            ->emptyStateDescription(fn () => 'Add a secret on the equipment, software, service, circuit'.(app(Tenancy::class)->tenant()->managesClients() ? ', virtual machine or client' : ' or virtual machine').' it belongs to, or here for one that belongs to the company.');
     }
 
     private function exportAction(): Action
@@ -187,7 +187,7 @@ class VaultIndex extends Component implements HasActions, HasSchemas, HasTable
     {
         $tenancy = app(Tenancy::class);
 
-        return new VaultPage('index', null, $tenancy->viewingAllOrganizations() ? null : (int) $tenancy->organization()->getKey(), fn () => $this->mustConfirm());
+        return new VaultPage('index', null, (int) $tenancy->organization()->getKey(), fn () => $this->mustConfirm());
     }
 
     public function render(): View

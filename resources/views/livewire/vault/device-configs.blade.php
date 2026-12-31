@@ -2,7 +2,7 @@
     @if ($shown)
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800" x-data="vaultConfigs($wire, @js($copies->pluck('public_id')->all()))">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Config backups</h2>
+                <x-heading :level="2" title="Config backups" flush />
                 {{ $this->saveCopyAction }}
                 @if ($this->sealsInBrowser() && auth()->user()->can('secrets.manage'))
                     <x-filament::button type="button" color="gray" size="sm" x-on:click="$dispatch('vault-config-form')">Save a copy</x-filament::button>

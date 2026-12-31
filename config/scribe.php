@@ -121,7 +121,7 @@ return [
         'order' => [
             'Your token',
             'Assets' => ['Equipment', 'Warranty contracts'],
-            'Documentation' => ['Documentation', 'Links', 'Change management', 'Files'],
+            'Documentation' => ['Spaces', 'Documentation', 'Links', 'Change management', 'Files'],
             'Infrastructure' => ['Racks', 'Ports, cables and power', 'Network', 'Clusters and virtual machines'],
             'Software and renewals' => ['Renewals', 'Services', 'Software'],
             'People and access' => ['Employees', 'Checklists'],

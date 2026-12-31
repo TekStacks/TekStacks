@@ -178,7 +178,7 @@
             <div class="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-lg dark:bg-gray-800"
                  x-data="passkeyRegister($wire, { messages: { cancelled: 'The passkey was not created.', failed: 'That passkey could not be added. Please try again.' } })"
                  x-init="prepare()">
-                <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-100">Add a passkey</h2>
+                <x-heading :level="2" title="Add a passkey" flush />
                 <div x-data="{ name: '' }" class="space-y-4">
                     <label class="block text-sm">
                         <span class="font-medium text-gray-700 dark:text-gray-300">Name</span>
@@ -273,19 +273,19 @@
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 p-4">
             <form wire:submit="confirmPassword" class="w-full max-w-sm space-y-4 rounded-xl bg-white p-6 shadow-lg dark:bg-gray-800">
                 @if ($signInAgain && $onlyWayIn)
-                    <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-100">Sign in again with {{ $onlyWayIn->label() }}</h2>
+                    <x-heading :level="2" :title="'Sign in again with '.$onlyWayIn->label()" flush />
                     <p class="text-sm text-gray-600 dark:text-gray-400">For your security, signing out a session or forgetting a browser needs a sign in with {{ $onlyWayIn->label() }} in the last 15 minutes. This browser will be signed out first. Afterward, come back here and try again.</p>
                     <div class="flex justify-end gap-3">
                         <x-filament::button type="button" wire:click="cancelConfirm" color="gray">Cancel</x-filament::button>
                         <x-filament::button type="button" wire:click="signInAgain">Sign in again</x-filament::button>
                     </div>
                 @elseif ($passkeyOnly)
-                    <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-100">Confirm with a passkey</h2>
+                    <x-heading :level="2" title="Confirm with a passkey" flush />
                     <p class="text-sm text-gray-600 dark:text-gray-400">To change how you sign in, use a passkey you already have. Your password is not enough here.</p>
                     @error('confirmable_password')<p class="text-sm text-red-600 dark:text-red-400">{{ $message }}</p>@enderror
                     <div class="flex justify-end"><x-filament::button type="button" wire:click="cancelConfirm" color="gray">Cancel</x-filament::button></div>
                 @else
-                <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-100">Confirm your password</h2>
+                <x-heading :level="2" title="Confirm your password" flush />
                 <p class="text-sm text-gray-600 dark:text-gray-400">For your security, confirm your password to continue. You will not be asked again for a few hours.</p>
                 <x-field label="Password" name="confirmable_password" type="password" wire:model="confirmable_password" autocomplete="current-password" autofocus required />
                 <div class="flex justify-end gap-3">

@@ -130,6 +130,14 @@ class User extends Authenticatable implements Actor, MustVerifyEmail, PasskeyUse
         $this->forceFill(['recent_organization_ids' => $recent->prepend($organization->getKey())->take(5)->values()->all()])->saveQuietly();
     }
 
+    /** The client this user last worked in, or null when none in their recent list is left. */
+    public function lastOrganization(): ?Organization
+    {
+        $recent = $this->recent_organization_ids ?? [];
+
+        return Organization::whereKey($recent)->get()->sortBy(fn (Organization $organization) => array_search($organization->getKey(), $recent))->first();
+    }
+
     /**
      * laravel-permission will write a role from another tenant into this
      * user's tenant without complaint. Refuse it here instead.

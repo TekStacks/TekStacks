@@ -8,7 +8,6 @@ use App\Imports\RecordTypes;
 use App\Imports\Sources;
 use App\Models\ImportBatch;
 use App\Models\IncomingUpdate;
-use App\Models\Organization;
 use App\Tenancy\OrganizationScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -81,22 +80,18 @@ class IncomingUpdateController extends ApiController
      * Apply an incoming update
      *
      * Writes the record through its form's checks, as the token: a new record needs the permission to add one, a change
-     * the permission to edit it. A refusal (403 or 422) leaves it waiting with `reason` set. One that came through a
-     * connection tied to no client (`needs_client`) is seen only by a token for all clients, which names the client to
-     * apply it in; if that client already has the record, its changes then wait there for review. 409 once it is
-     * applied or rejected. Needs `incoming.review`.
-     *
-     * @bodyParam in_client string The client to apply it in, for one with `needs_client`. Example: :client
+     * the permission to edit it. A refusal (403 or 422) leaves it waiting with `reason` set. One with `needs_client` is
+     * refused until its connection's client is picked in TekStacks, on the Sources page. 409 once it is applied or
+     * rejected. Needs `incoming.review`.
      *
      * @response {"data":{"id":"inc_Qm7Tz2KpWx","object":"incoming_update","client":{"id":"org_Lp4Xq9WmRt","name":"Summit IT"},"source":"spreadsheet","source_name":"Spreadsheet","record_type":"locations","kind":"changed","state":"applied","reason":null,"values":{"city":{"old":"Peoria","new":"Bloomington"}},"record":{"id":"loc_Hk2Wq8RtLm","name":"West Branch"},"batch":"imb_Rt5Wm2KqLp","needs_client":false,"resolved_by":"API token RMM sync","resolved_at":"2026-12-22T15:10:00Z","created_at":"2026-12-22T14:03:00Z","updated_at":"2026-12-22T15:10:00Z"}}
      */
     public function apply(Request $request, string $update, ApplyIncomingUpdate $applier): JsonResponse
     {
-        $body = $this->body($request, ['in_client']);
+        $this->body($request, []);
         $found = $this->find($this->updates($request), $update);
-        $client = $this->resolve(Organization::class, $body['in_client'] ?? null, 'in_client');
 
-        $this->named(['client' => 'in_client'], fn () => $applier->apply($this->token($request), $found, $client));
+        $applier->apply($this->token($request), $found);
 
         return $this->one($request, $found->fresh(), IncomingUpdateResource::class);
     }

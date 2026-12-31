@@ -21,7 +21,7 @@
                     <span class="truncate font-semibold text-gray-800 dark:text-gray-100 lg:hidden" data-short-name>{{ $tenancy->tenant()->shortName() }}</span>
                 @endif
                 @if ($organizations->count() > 1)
-                    @php($current = $tenancy->viewingAllOrganizations() ? 'All clients' : $label($tenancy->organization()))
+                    @php($current = $label($tenancy->organization()))
                     <form method="POST" action="{{ route('organization.switch') }}" class="relative min-w-0"
                           x-data="{
                               open: false, query: '', active: 0, count: 1,
@@ -53,14 +53,11 @@
                             @php($option = fn ($value, $text, $selected) => ['value' => $value, 'text' => $text, 'selected' => $selected])
                             <ul x-ref="list" role="listbox" class="max-h-80 overflow-y-auto py-1 text-sm">
                                 @php($groups = array_filter([
-                                    '' => [$option('all', 'All clients', $tenancy->viewingAllOrganizations())],
                                     'Recent' => $recent->map(fn ($o) => $option($o->public_id, $label($o), false))->all(),
-                                    'Every client' => $organizations->map(fn ($o) => $option($o->public_id, $label($o), ! $tenancy->viewingAllOrganizations() && $tenancy->organization()->is($o)))->all(),
+                                    'Every client' => $organizations->map(fn ($o) => $option($o->public_id, $label($o), $tenancy->organization()->is($o)))->all(),
                                 ]))
                                 @foreach ($groups as $heading => $items)
-                                    @if ($heading !== '')
-                                        <li role="presentation" data-group="{{ $heading }}" class="px-3 pb-1 pt-2 text-xs font-semibold uppercase text-gray-400" @if ($heading === 'Recent') x-show="query === ''" @endif>{{ $heading }}</li>
-                                    @endif
+                                    <li role="presentation" data-group="{{ $heading }}" class="px-3 pb-1 pt-2 text-xs font-semibold uppercase text-gray-400" @if ($heading === 'Recent') x-show="query === ''" @endif>{{ $heading }}</li>
                                     @foreach ($items as $item)
                                         <li role="option" data-option="{{ $item['value'] }}" aria-selected="{{ $item['selected'] ? 'true' : 'false' }}"
                                             x-show="{{ $heading === 'Recent' ? "query === '' && " : '' }}matches(@js($item['text']))"

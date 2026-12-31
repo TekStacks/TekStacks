@@ -19,6 +19,7 @@ use Livewire\Component;
 #[Layout('layouts::tenant')]
 class DocHistory extends Component implements HasActions, HasSchemas
 {
+    use DropsPages;
     use InteractsWithActions;
     use InteractsWithSchemas;
 
@@ -30,7 +31,7 @@ class DocHistory extends Component implements HasActions, HasSchemas
     public function restoreAction(): Action
     {
         return Action::make('restore')->label('Restore this version')
-            ->visible(fn () => auth()->user()->can('docs.manage'))
+            ->visible(fn () => auth()->user()->can('docs.manage') && $this->page->readFrom() === null)
             ->requiresConfirmation()
             ->modalHeading('Restore this version?')
             ->modalDescription('It becomes the current page. The page as it is now stays in its revisions.')

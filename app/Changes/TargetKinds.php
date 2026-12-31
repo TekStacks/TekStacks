@@ -15,6 +15,7 @@ use App\Models\Service;
 use App\Models\Subnet;
 use App\Models\VirtualMachine;
 use App\Tenancy\Tenancy;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -78,6 +79,19 @@ final class TargetKinds
         return self::RECORDS[$kind]['label'] ?? self::OUTSIDE[$kind] ?? $kind;
     }
 
+    /**
+     * A record kind's records a change here can touch: those of the client being worked in, never what it reads from the
+     * company.
+     *
+     * @return Builder<Model>
+     */
+    public static function query(string $kind): Builder
+    {
+        $model = self::RECORDS[$kind]['model'];
+
+        return $model::query()->when($model === DocPage::class, fn (Builder $q) => $q->ownedHere());
+    }
+
     /** @return array<string, string> The kind's records, by public id, for picking one. */
     public static function choices(string $kind): array
     {
@@ -86,7 +100,7 @@ final class TargetKinds
                 ->mapWithKeys(fn (Asset $a) => [$a->public_id => self::name($a)])->all(),
             'employee' => Employee::current()->orderBy('name')->pluck('name', 'public_id')->all(),
             'location' => Location::active()->orderBy('name')->pluck('name', 'public_id')->all(),
-            'doc_page' => DocPage::active()->orderBy('title')->pluck('title', 'public_id')->all(),
+            'doc_page' => self::query($kind)->active()->orderBy('title')->pluck('title', 'public_id')->all(),
             'file' => File::active()->orderBy('name')->pluck('name', 'public_id')->all(),
             'circuit' => Circuit::query()->with('vendor')->orderBy('kind')->get()->mapWithKeys(fn (Circuit $c) => [$c->public_id => $c->label()])->all(),
             'service' => Service::query()->orderBy('name')->pluck('name', 'public_id')->all(),

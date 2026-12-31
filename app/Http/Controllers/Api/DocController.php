@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api;
 
 use App\Docs\Attachments;
-use App\Docs\Folders;
 use App\Docs\SavePage;
 use App\Docs\Search;
 use App\Docs\SearchResult;
@@ -12,9 +11,9 @@ use App\Http\Resources\DocAttachmentResource;
 use App\Http\Resources\DocPageResource;
 use App\Http\Resources\DocRevisionResource;
 use App\Models\DocAttachment;
-use App\Models\DocFolder;
 use App\Models\DocPage;
 use App\Models\DocPageRevision;
+use App\Models\DocSpace;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -50,6 +49,7 @@ class DocController extends ApiController
      * Archived pages are left out unless asked for. With search, results page by page rather than by the cursor parameters, and next_page names the next one. Needs `docs.view` and the plan's Documentation library.
      *
      * @queryParam archived string false by default, true, or all. No-example
+     * @queryParam space string A space's id, for the pages in it. With search, results come from that space alone. No-example
      * @queryParam parent string A page's id, or none for the top level. No-example
      * @queryParam search string Words that must each appear in the title or body. Results come ranked, limit to a page: the title equal to the search, then titles holding every word, then the rest, most recently updated first within each. No-example
      * @queryParam page integer With search, which page of results, from 1 to 10000. No-example
@@ -63,7 +63,7 @@ class DocController extends ApiController
     public function index(Request $request, Search $search): JsonResponse
     {
         $this->validateQuery($request, [
-            'archived' => ['sometimes', 'in:true,false,1,0,all'], 'parent' => ['sometimes', 'string'], 'search' => ['sometimes', 'string', 'max:100'],
+            'archived' => ['sometimes', 'in:true,false,1,0,all'], 'space' => ['sometimes', 'string'], 'parent' => ['sometimes', 'string'], 'search' => ['sometimes', 'string', 'max:100'],
         ]);
         $filters = function (Builder $query) use ($request): void {
             match ((string) $request->query('archived', 'false')) {
@@ -71,6 +71,9 @@ class DocController extends ApiController
                 'all' => null,
                 default => $query->whereNull('archived_at'),
             };
+            if ($request->filled('space')) {
+                $query->where('space_id', DocSpace::where('public_id', $request->query('space'))->value('id') ?? 0);
+            }
             if ($request->filled('parent')) {
                 $request->query('parent') === 'none'
                     ? $query->whereNull('parent_id')
@@ -132,29 +135,35 @@ class DocController extends ApiController
     /**
      * Add a page
      *
-     * Under a parent, it is in the parent's client and folder. Needs `docs.manage` and the plan's Documentation library.
+     * Under a parent, it is in the parent's client and space. Needs `docs.manage` and the plan's Documentation library.
      *
      * @bodyParam title string required Example: Firewall
      * @bodyParam body string Markdown. Example: ## WAN\n\nTwo circuits, failover on the firewall.
-     * @bodyParam parent string A page's id; null for the top level. No-example
-     * @bodyParam folder string Its folder's path, each level separated by /, matched without case; missing folders are created. Null for the top level. A subpage is in its parent's folder. Example: Windows Procedures/Disks
-     * @bodyParam pinned boolean Pinned to the Pinned section for everyone in the client. No-example
-     * @bodyParam sort integer Its place in the Pinned section, lower first. No-example
+     * @bodyParam space string A space's id. Without one, the parent's space, or the client's General space at the top level. Example: :space
+     * @bodyParam parent string A page's id, in that space; null for the top level. No-example
+     * @bodyParam pinned boolean Pinned to the home page of its space, for everyone. No-example
+     * @bodyParam sort integer Its place among the pinned pages of its space, lower first. No-example
      * @bodyParam note string For the revision. No-example
-     * @bodyParam client string The client, for a token for all clients and no parent. Example: :client
+     * @bodyParam client string The client, for a token for all clients and no space or parent. Example: :client
      *
      * @apiResource 201 App\Http\Resources\DocPageResource
      */
-    public function store(Request $request, SavePage $save, Folders $folders): JsonResponse
+    public function store(Request $request, SavePage $save): JsonResponse
     {
-        $body = $this->body($request, ['title', 'body', 'parent', 'folder', 'pinned', 'sort', 'note']);
+        $body = $this->body($request, ['title', 'body', 'space', 'parent', 'pinned', 'sort', 'note']);
         $this->shape($body, creating: true);
         $parent = $this->resolve(DocPage::query()->whereNull('archived_at'), $body['parent'] ?? null, 'parent');
-        $parent === null ? $this->requireClient() : $this->workIn($parent);
-        $this->folderFollowsParent($body, $parent);
+        if ($parent !== null) {
+            $this->workIn($parent);
+        }
+        $space = $this->resolve(DocSpace::active(), $body['space'] ?? null, 'space');
+        if ($parent !== null && $space !== null && $parent->space_id !== $space->getKey()) {
+            throw ValidationException::withMessages(['parent' => ['That page is in another space.']]);
+        }
+        $space === null ? $this->requireClient() : $this->workIn($space);
 
-        $page = DB::transaction(fn () => $save($this->token($request), new DocPage, $body['title'], $body['body'] ?? null, $parent, $this->person($request),
-            $body['sort'] ?? null, $body['note'] ?? null, $this->folder($request, $body, $parent, $folders), $this->pinned($body)));
+        $page = $save($this->token($request), new DocPage, $body['title'], $body['body'] ?? null, $parent, $this->person($request),
+            $body['sort'] ?? null, $body['note'] ?? null, pinned: $this->pinned($body), space: $space);
 
         return $this->one($request, $page->fresh(), DocPageResource::class, status: 201);
     }
@@ -162,32 +171,43 @@ class DocController extends ApiController
     /**
      * Edit a page
      *
-     * Only the fields sent change. A revision is kept when the title or body changes. Needs `docs.manage` and the
-     * plan's Documentation library.
+     * Only the fields sent change. A revision is kept when the title or body changes. A space's home page stays at the
+     * top of its space. Needs `docs.manage` and the plan's Documentation library.
      *
      * @bodyParam title string No-example
      * @bodyParam body string Markdown. Example: ## WAN\n\nTwo circuits, failover on the firewall.
-     * @bodyParam parent string A page's id; null for the top level. No-example
-     * @bodyParam folder string Its folder's path, each level separated by /, matched without case; missing folders are created. Null for the top level. A subpage is in its parent's folder. Example: Windows Procedures/Disks
-     * @bodyParam pinned boolean Pinned to the Pinned section for everyone in the client. No-example
-     * @bodyParam sort integer Its place in the Pinned section, lower first. No-example
+     * @bodyParam space string A space's id, to move the page there with every page below it: under parent, or to the top level without one. No-example
+     * @bodyParam parent string A page's id, to move the page under it with every page below it, into its space; null for the top level. No-example
+     * @bodyParam pinned boolean Pinned to the home page of its space, for everyone. No-example
+     * @bodyParam sort integer Its place among the pinned pages of its space, lower first. No-example
      * @bodyParam note string For the revision. No-example
      *
      * @apiResource App\Http\Resources\DocPageResource
      */
-    public function update(Request $request, string $doc, SavePage $save, Folders $folders): JsonResponse
+    public function update(Request $request, string $doc, SavePage $save): JsonResponse
     {
         $page = $this->find(DocPage::class, $doc);
         $this->workIn($page);
-        $body = $this->body($request, ['title', 'body', 'parent', 'folder', 'pinned', 'sort', 'note']);
+        $page->assertWritableHere();
+        $body = $this->body($request, ['title', 'body', 'space', 'parent', 'pinned', 'sort', 'note']);
         $this->shape($body, creating: false);
-        $parent = array_key_exists('parent', $body)
-            ? $this->resolve(DocPage::query()->whereNull('archived_at')->where('organization_id', $page->organization_id), $body['parent'], 'parent')
-            : $page->parent;
-        $this->folderFollowsParent($body, $parent);
+        $space = array_key_exists('space', $body)
+            ? $this->resolve(DocSpace::query()->where('organization_id', $page->organization_id), $body['space'], 'space')
+            : null;
+        $parent = match (true) {
+            array_key_exists('parent', $body) => $this->resolve(DocPage::query()->whereNull('archived_at')->where('organization_id', $page->organization_id), $body['parent'], 'parent'),
+            $space !== null && $space->getKey() !== $page->space_id => null,
+            default => $page->parent,
+        };
+        $space ??= $parent === null ? $page->space : $parent->space;
 
-        DB::transaction(fn () => $save($this->token($request), $page, $body['title'] ?? $page->title, array_key_exists('body', $body) ? $body['body'] : $page->body,
-            $parent, $this->person($request), $body['sort'] ?? null, $body['note'] ?? null, $this->folder($request, $body, $parent, $folders), $this->pinned($body)));
+        DB::transaction(function () use ($request, $save, $page, $body, $space, $parent) {
+            $save($this->token($request), $page, $body['title'] ?? $page->title, array_key_exists('body', $body) ? $body['body'] : $page->body,
+                $page->parent, $this->person($request), $body['sort'] ?? null, $body['note'] ?? null, pinned: $this->pinned($body));
+            if ($space->getKey() !== $page->space_id || $parent?->getKey() !== $page->parent_id) {
+                $save->moveTo($this->token($request), $page, $space, $parent);
+            }
+        });
 
         return $this->one($request, $page->fresh(), DocPageResource::class);
     }
@@ -342,38 +362,6 @@ class DocController extends ApiController
         return $this->find(DocPageRevision::query()->where('doc_page_id', $page->getKey()), $revision);
     }
 
-    /**
-     * A subpage is in its top page's folder, so with a parent `folder` may only name the parent's folder,
-     * as a client sending back what it read does. Checked before anything is written, so no folder is made for nothing.
-     *
-     * @param  array<string, mixed>  $body
-     */
-    private function folderFollowsParent(array $body, ?DocPage $parent): void
-    {
-        if ($parent === null || ! array_key_exists('folder', $body)) {
-            return;
-        }
-        $lower = fn (array $levels) => array_map('mb_strtolower', $levels);
-        if ($lower(Folders::levels($body['folder'])) !== $lower(Folders::levels($parent->folder?->path()))) {
-            throw ValidationException::withMessages(['folder' => ['A subpage is in the folder of the page it is under. Move that page instead.']]);
-        }
-    }
-
-    /**
-     * The folder SavePage takes: false keeps the page's folder when none is sent, else the path's folder, missing
-     * levels created through Folders with the token as the actor. A subpage's folder is its parent's, so nothing is made.
-     *
-     * @param  array<string, mixed>  $body
-     */
-    private function folder(Request $request, array $body, ?DocPage $parent, Folders $folders): DocFolder|false|null
-    {
-        if (! array_key_exists('folder', $body) || $parent !== null) {
-            return false;
-        }
-
-        return $folders->atPath($this->token($request), $body['folder']);
-    }
-
     /** @param  array<string, mixed>  $body */
     private function pinned(array $body): ?bool
     {
@@ -386,8 +374,8 @@ class DocController extends ApiController
         Validator::make($body, [
             'title' => [...($creating ? ['required'] : ['sometimes', 'required']), 'string', 'max:255'],
             'body' => ['nullable', 'string', 'max:1000000'],
+            'space' => ['sometimes', 'required', 'string'],
             'parent' => ['nullable', 'string'],
-            'folder' => ['nullable', 'string', 'max:2000'],
             'pinned' => ['sometimes', 'boolean'],
             'sort' => ['nullable', 'integer', 'min:0'],
             'note' => ['nullable', 'string', 'max:255'],

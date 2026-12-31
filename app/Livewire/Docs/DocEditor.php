@@ -4,15 +4,18 @@ namespace App\Livewire\Docs;
 
 use App\Docs\Attachments;
 use App\Docs\Markdown;
+use App\Docs\PageTree;
 use App\Docs\SavePage;
+use App\Docs\Spaces;
 use App\Docs\Templates;
 use App\Filament\Action;
 use App\Files\StorageQuota;
 use App\Forms\Components\CrepeField;
 use App\Models\DocAttachment;
-use App\Models\DocFolder;
 use App\Models\DocPage;
+use App\Models\DocSpace;
 use App\Models\Organization;
+use App\Tenancy\ReadOnlyInClient;
 use App\Tenancy\Tenancy;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
@@ -27,6 +30,7 @@ use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -44,7 +48,7 @@ class DocEditor extends Component implements HasActions, HasSchemas
     /** @var array<string, mixed> */
     public ?array $data = [];
 
-    /** The page as it will show, drawn by preview(): its title, the pages above it and the body. Set only there. */
+    /** The page as it will show, drawn by preview(): its title, its space with the pages above it, and the body. Set only there. */
     #[Locked]
     public string $previewHtml = '';
 
@@ -59,22 +63,23 @@ class DocEditor extends Component implements HasActions, HasSchemas
     {
         $this->page = $page?->exists ? $page : null;
 
-        if ($this->page === null && app(Tenancy::class)->viewingAllOrganizations()) {
-            Notification::make()->title('Pick a client in the switcher first')->warning()->send();
-            $this->redirectRoute('docs.index');
+        if (($owner = $this->page?->readFrom()) !== null) {
+            Notification::make()->title(ReadOnlyInClient::reason($owner))->warning()->send();
+            $this->redirectRoute('docs.show', $this->page);
 
             return;
         }
 
-        $parent = $this->page?->parent_id ?? DocPage::active()->where('public_id', (string) request()->query('parent'))->value('id');
-        // A page started from a folder lands in it; a subpage is in its top page's folder.
-        $folder = $this->page
-            ? $this->page->folder_id
-            : ($parent ? DocPage::whereKey($parent)->value('folder_id') : DocFolder::where('public_id', (string) request()->query('folder'))->value('id'));
+        $parent = $this->page?->parent_id ?? DocPage::active()->ownedHere()->where('public_id', (string) request()->query('parent'))->value('id');
+        // A page started from a page or a space lands in that space, any other in General when there is one.
+        $space = $this->page?->space_id
+            ?? ($parent ? DocPage::whereKey($parent)->value('space_id') : null)
+            ?? DocSpace::active()->ownedHere()->where('public_id', (string) request()->query('space'))->value('id')
+            ?? DocSpace::active()->ownedHere()->where('name', Spaces::GENERAL)->value('id');
 
         $this->form->fill([
             'title' => $this->page?->title,
-            'folder_id' => $folder,
+            'space_id' => $space,
             'parent_id' => $parent,
             'pinned' => $this->page?->pinned ?? false,
             'sort' => $this->page?->sort ?? 0,
@@ -101,15 +106,17 @@ class DocEditor extends Component implements HasActions, HasSchemas
                 }),
             Grid::make(6)->schema([
                 TextInput::make('title')->required()->maxLength(255)->columnSpan(2)->autofocus($this->page === null),
-                Select::make('folder_id')->label('Folder')->placeholder('Top level')->searchable()
-                    ->options(fn () => DocFolder::options())->publicIds(DocFolder::class)
-                    ->disabled(fn (Get $get) => filled($get('parent_id')))
-                    ->helperText(fn (Get $get) => filled($get('parent_id')) ? 'In the folder of the page it is under.' : null),
-                Select::make('parent_id')->label('Under')->placeholder('Top level')->searchable()->live()
-                    ->options(fn () => $this->parentOptions())->publicIds(DocPage::class),
-                Toggle::make('pinned')->label('Pinned')->live()->inline(false)->helperText('In Pinned, above the folders, for everyone.'),
-                TextInput::make('sort')->label('Pinned order')->numeric()->integer()->minValue(0)->helperText('Lower comes first.')
-                    ->visible(fn (Get $get) => (bool) $get('pinned')),
+                Select::make('space_id')->label('Space')->placeholder('Pick a space')->searchable()->live()->required()->columnSpan(2)
+                    ->options(fn () => DocSpace::active()->ownedHere()->orderBy('sort')->orderBy('name')->pluck('name', 'public_id')->all())->publicIds(DocSpace::class)
+                    ->visible(fn () => $this->page === null && DocSpace::active()->ownedHere()->exists())
+                    ->afterStateUpdated(fn (Set $set) => $set('parent_id', null)),
+                Select::make('parent_id')->label('Under')->placeholder('Top level')->searchable()->columnSpan(2)
+                    ->options(fn () => $this->parentOptions())->publicIds(DocPage::class)
+                    ->visible(fn () => ! $this->page?->isHome()),
+                Toggle::make('pinned')->label('Pinned')->live()->inline(false)->columnSpan(2)->helperText('Listed on the home page of its space, for everyone.')
+                    ->visible(fn () => ! $this->page?->isHome()),
+                TextInput::make('sort')->label('Pinned order')->numeric()->integer()->minValue(0)->columnSpan(2)->helperText('Lower comes first.')
+                    ->visible(fn (Get $get) => (bool) $get('pinned') && ! $this->page?->isHome()),
             ]),
             CrepeField::make('body')->label('Page text')->hiddenLabel()
                 ->fileAttachmentsDisk('attachments')
@@ -121,13 +128,34 @@ class DocEditor extends Component implements HasActions, HasSchemas
         ]);
     }
 
-    /** Every active page that can hold this one, shown with its path. @return array<string, string> */
+    /** The space the page is in, or for a new page the one picked in the form. */
+    private function space(): ?DocSpace
+    {
+        return $this->page !== null
+            ? $this->page->space
+            : DocSpace::active()->where('public_id', (string) ($this->data['space_id'] ?? ''))->first();
+    }
+
+    /**
+     * The active pages, and the page this one is under now even when that one is archived. Includes this page and the
+     * pages below it, which cannot be its parent.
+     *
+     * @return Builder<DocPage>
+     */
+    private function parents(): Builder
+    {
+        return DocPage::query()->where(fn (Builder $query) => $query->whereNull('archived_at')
+            ->when($this->page?->parent_id, fn (Builder $query, int $current) => $query->orWhere('id', $current)));
+    }
+
+    /** The pages of the space this one can go under, and its archived parent marked so. @return array<string, string> */
     private function parentOptions(): array
     {
-        return DocPage::active()->with('parent')->orderBy('title')->get()
-            ->reject(fn (DocPage $candidate) => $this->page !== null && $this->page->containsPage($candidate))
-            ->mapWithKeys(fn (DocPage $p) => [$p->public_id => collect([...$p->ancestors(), $p])->pluck('title')->join(' / ')])
-            ->sort()->all();
+        $options = ($space = $this->space()) ? PageTree::load($space)->options($this->page) : [];
+        $current = $this->page?->parent;
+
+        return $current?->archived_at === null ? $options
+            : [$current->public_id => collect([...$current->ancestors(), $current])->pluck('title')->join(' / ').' (archived)', ...$options];
     }
 
     /** Keeps an upload on the private disk, under its company, and returns its public id for the link. */
@@ -190,15 +218,15 @@ class DocEditor extends Component implements HasActions, HasSchemas
             return;
         }
         $text = fn (string $key, int $max) => is_string($draft[$key] ?? null) ? mb_substr($draft[$key], 0, $max) : null;
-        $parent = is_string($draft['parent_id'] ?? null) ? DocPage::active()->where('public_id', $draft['parent_id'])->first() : null;
+        $parent = is_string($draft['parent_id'] ?? null) ? $this->parents()->where('public_id', $draft['parent_id'])->first() : null;
         if ($parent !== null && $this->page !== null && $this->page->containsPage($parent)) {
             $parent = null;
         }
 
         $this->form->fill([
             'title' => $text('title', 255),
-            // The draft does not keep a folder or the pin: the ones on the form stay.
-            'folder_id' => $this->data['folder_id'] ?? null,
+            // The draft does not keep a space or the pin: the ones on the form stay, unless the page goes under another.
+            'space_id' => $parent?->space_id ?? $this->data['space_id'] ?? null,
             'pinned' => (bool) ($this->data['pinned'] ?? false),
             'parent_id' => $parent?->getKey(),
             'sort' => is_numeric($draft['sort'] ?? null) ? max(0, (int) $draft['sort']) : 0,
@@ -236,17 +264,26 @@ class DocEditor extends Component implements HasActions, HasSchemas
     {
         $this->previewHtml = (string) Markdown::render($this->data['body'] ?? null, imagePlaceholders: true);
         $this->previewTitle = trim((string) ($this->data['title'] ?? ''));
-        $parent = is_string($this->data['parent_id'] ?? null) ? DocPage::active()->where('public_id', $this->data['parent_id'])->first() : null;
-        $this->previewPath = $parent ? collect([...$parent->ancestors(), $parent])->pluck('title')->all() : [];
+        $parent = is_string($this->data['parent_id'] ?? null) ? $this->parents()->where('public_id', $this->data['parent_id'])->first() : null;
+        $above = $parent ? collect([...$parent->ancestors(), $parent])->pluck('title')->all() : [];
+        // Saving puts the page in the space of the page it goes under.
+        $space = $parent?->space ?? $this->space();
+        $this->previewPath = $space ? [$space->name, ...$above] : $above;
     }
 
     public function save(SavePage $save)
     {
         $data = $this->form->getState();
-        $parent = filled($data['parent_id'] ?? null) ? DocPage::active()->findOrFail($data['parent_id']) : null;
-        $folder = filled($data['folder_id'] ?? null) ? DocFolder::findOrFail($data['folder_id']) : null;
+        $parent = filled($data['parent_id'] ?? null) ? $this->parents()->findOrFail($data['parent_id']) : null;
+        $space = filled($data['space_id'] ?? null) ? DocSpace::active()->findOrFail($data['space_id']) : null;
 
-        $page = $save(auth()->user(), $this->page ?? new DocPage, $data['title'], $data['body'] ?? null, $parent, auth()->user(), isset($data['sort']) ? (int) $data['sort'] : null, folder: $folder, pinned: (bool) ($data['pinned'] ?? false));
+        try {
+            $page = $save(auth()->user(), $this->page ?? new DocPage, $data['title'], $data['body'] ?? null, $parent, auth()->user(), isset($data['sort']) ? (int) $data['sort'] : null, pinned: (bool) ($data['pinned'] ?? false), space: $space);
+        } catch (ReadOnlyInClient $e) {
+            Notification::make()->title($e->getMessage())->danger()->send();
+
+            return null;
+        }
 
         Notification::make()->title('Saved')->success()->send();
         $this->dispatch('doc-draft-saved');
@@ -256,6 +293,6 @@ class DocEditor extends Component implements HasActions, HasSchemas
 
     public function render(): View
     {
-        return view('livewire.docs.editor')->title($this->page ? 'Edit '.$this->page->title : 'New page');
+        return view('livewire.docs.editor', ['space' => $this->space()])->title($this->page ? 'Edit '.$this->page->title : 'New page');
     }
 }

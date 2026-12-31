@@ -4,6 +4,7 @@ namespace App\Docs;
 
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
+use League\CommonMark\Extension\ExtensionInterface;
 
 /**
  * A page body as HTML: [[references]] linked (References), Markdown with raw HTML escaped and unsafe links dropped,
@@ -20,7 +21,30 @@ class Markdown
      */
     public static function render(?string $body, bool $imagePlaceholders = false, ?callable $reference = null): HtmlString
     {
-        $html = Str::markdown(References::link((string) $body, $reference), ['html_input' => 'escape', 'allow_unsafe_links' => false]);
+        return self::html($body, $imagePlaceholders, $reference);
+    }
+
+    /**
+     * A documentation page's body with an id and a link on every heading, and the list of those headings.
+     *
+     * @param  (callable(string): ?string)|null  $reference  as for render()
+     * @return array{html: HtmlString, headings: list<array{id: string, text: string, level: int}>}
+     */
+    public static function page(?string $body, ?callable $reference = null): array
+    {
+        $links = new HeadingLinks;
+        $html = self::html($body, imagePlaceholders: true, reference: $reference, extensions: [$links]);
+
+        return ['html' => $html, 'headings' => $links->headings()];
+    }
+
+    /**
+     * @param  (callable(string): ?string)|null  $reference
+     * @param  list<ExtensionInterface>  $extensions
+     */
+    private static function html(?string $body, bool $imagePlaceholders, ?callable $reference = null, array $extensions = []): HtmlString
+    {
+        $html = Str::markdown(References::link((string) $body, $reference), ['html_input' => 'escape', 'allow_unsafe_links' => false], $extensions);
 
         // The diagram text stays HTML escaped; Mermaid reads it back as plain text.
         $html = preg_replace('#<pre><code class="language-mermaid">(.*?)</code></pre>#s', '<pre class="mermaid not-prose">$1</pre>', $html);

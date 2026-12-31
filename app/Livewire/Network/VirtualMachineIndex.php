@@ -6,7 +6,6 @@ use App\Filament\Action;
 use App\Filament\Concerns\InteractsWithPublicIdTable;
 use App\Models\Cluster;
 use App\Models\VirtualMachine;
-use App\Tenancy\Tenancy;
 use App\Virtualization\Forms;
 use App\Virtualization\VirtualMachines;
 use Filament\Actions\Concerns\InteractsWithActions;
@@ -67,7 +66,7 @@ class VirtualMachineIndex extends Component implements HasActions, HasSchemas, H
             ])
             ->headerActions([
                 Action::make('create')->label('Add virtual machine')->modalWidth('4xl')
-                    ->visible(fn () => auth()->user()->can('network.manage') && ! app(Tenancy::class)->viewingAllOrganizations())
+                    ->visible(fn () => auth()->user()->can('network.manage'))
                     ->schema(Forms::virtualMachine())
                     ->action(function (array $data) {
                         $vm = app(VirtualMachines::class)->add(auth()->user(), $data);

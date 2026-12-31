@@ -84,6 +84,7 @@ class AuthenticateApiToken
         }
 
         $this->tenancy->initialize($tenant);
+        $this->tenancy->withoutCompanysOwn();
         FilamentTimezone::set($tenant->timezone ?: 'UTC');
 
         if (in_array($request->method(), ['POST', 'PUT', 'PATCH'], true) && ($refused = self::readBody($request)) !== null) {
@@ -166,7 +167,8 @@ class AuthenticateApiToken
 
     /**
      * A token for one client works only there. A token for all clients may name one with ?client= (or `client` in a
-     * write body); without it, lists cover every client. A company that does not manage clients works in its own.
+     * write body); without it, lists cover every client. Working in one client, a token reads that client's records
+     * alone. A company that does not manage clients works in its own.
      */
     private function chooseClient(?ApiToken $token, Tenant $tenant, Request $request): ?JsonResponse
     {

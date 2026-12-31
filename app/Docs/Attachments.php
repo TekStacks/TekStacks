@@ -29,7 +29,7 @@ final class Attachments
      */
     public function store(?Actor $actor, ?DocPage $page, UploadedFile $file, ?Actor $by, string $field = 'file'): DocAttachment
     {
-        SavePage::authorize($actor);
+        SavePage::authorize($actor, $page);
 
         $tenant = app(Tenancy::class)->tenant();
         if (! in_array($file->getMimeType(), DocAttachment::TYPES, true)) {

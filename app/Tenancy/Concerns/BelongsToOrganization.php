@@ -21,7 +21,7 @@ trait BelongsToOrganization
 
     public static function bootBelongsToOrganization(): void
     {
-        static::addGlobalScope(new OrganizationScope);
+        static::addGlobalScope(static::organizationScope());
 
         static::creating(function (Model $model) {
             $tenancy = app(Tenancy::class);
@@ -60,6 +60,12 @@ trait BelongsToOrganization
                 }
             }
         });
+    }
+
+    /** Which organizations' records a read finds. */
+    protected static function organizationScope(): OrganizationScope
+    {
+        return new OrganizationScope;
     }
 
     /** @return BelongsTo<Organization, $this> */

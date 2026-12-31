@@ -9,7 +9,6 @@ use App\Models\ApiToken;
 use App\Models\FieldOrigin;
 use App\Models\ImportBatch;
 use App\Models\IncomingUpdate;
-use App\Models\Organization;
 use App\Models\RejectedValue;
 use App\Models\SourceConnection;
 use App\Models\SourceLink;
@@ -31,54 +30,39 @@ use Illuminate\Validation\ValidationException;
  * refusal from the write class leaves the update pending (or failed) with the reason, is logged on it and is thrown on.
  * Both need incoming.review and the permission to see the record type, act only on a pending or failed update and are
  * logged on it. Many can be applied or rejected at once: a refusal then marks that update failed with its reason, and
- * the rest still go through. The record is written in the update's client; one with no client is applied only once
- * whoever applies it picks one of the company's clients, which it then keeps, and the pick is logged with it, while one
- * with no client whose record no client owns is applied as it is. When the picked client already has the record, by the
- * type's keys, nothing new is written: the record is linked, and the update becomes a change to it to review. An update
- * from a connection with auto-apply on can instead be applied with no person or token, logged as the source acting,
- * except one that ends a record its source no longer sends. A secret field is decrypted only for the write class, and
- * its entries read it as Hidden. A status that handing equipment over replaced is kept among the update's values when
- * the row names none, so an undo puts it back. An update from an undo puts old values back without recording them as
- * the source's, or deletes a record the batch created through its write class, with the record's source links and field
- * origins, unless it was edited or used since the undo was proposed. Applying one needs imports.run in place of the
- * write class's own permission; rejecting one remembers nothing.
+ * the rest still go through. The record is written in the update's client. One with no client is not applied until it
+ * has one, except one whose record no client owns, which is applied as it is. An update from a connection with
+ * auto-apply on can instead be applied with no person or token, logged as the source acting, except one that ends a
+ * record its source no longer sends. A secret field is decrypted only for the write class, and its entries read it as
+ * Hidden. A status that handing equipment over replaced is kept among the update's values when the row names none, as
+ * is a field the write cleared that the row does not name, so an undo puts it back. An update from an undo puts old
+ * values back without recording them as the source's, or deletes a record the batch created through its write class,
+ * with the record's source links and field origins, unless it was edited or used since the undo was proposed. Applying
+ * one needs imports.run in place of the write class's own permission; rejecting one remembers nothing.
  *
  * @api
  */
 final class ApplyIncomingUpdate
 {
     /**
-     * @param  ?Organization  $client  the client picked for an update that has none
-     * @return Model the record written, or the one the picked client already has
+     * @return Model the record written
      *
      * @throws AuthorizationException without incoming.review or the permission to see the record type, without
      *                                imports.run for an update from an undo, or when the write class refuses the actor
-     * @throws ValidationException when the write class refuses the values, or the update has no client and none of
-     *                             the company's is picked, or a client other than its own, or one for a record no
-     *                             client owns, is picked for it
+     * @throws ValidationException when the write class refuses the values, or the update needs a client and has none
      * @throws Conflict when the update is no longer pending or failed
      */
-    public function apply(Actor $actor, IncomingUpdate $update, ?Organization $client = null): Model
+    public function apply(Actor $actor, IncomingUpdate $update): Model
     {
         self::authorize($actor, $update);
-        if ($client !== null && (int) $client->tenant_id !== (int) $update->tenant_id) {
-            throw ValidationException::withMessages(['client' => 'Choose one of your clients.']);
-        }
-        if ($client !== null && $update->organization_id === null && ! $update->needsClient()) {
-            throw ValidationException::withMessages(['client' => 'This record belongs to no client.']);
-        }
-        if ($client !== null && $update->organization_id !== null && (int) $update->organization_id !== (int) $client->getKey()) {
-            throw ValidationException::withMessages(['client' => "This update is already for {$update->organization?->name}."]);
-        }
 
-        return $this->write($actor, $update, $client);
+        return $this->write($actor, $update);
     }
 
     /**
      * Applies each update, the list values they propose before the records that wait for them. One the write class
      * refuses is marked failed with its reason and when it failed, and logged as failed, and the rest still apply. One already applied or
-     * rejected, waiting for its client to be picked, of a record type the person may not see, or with a client while all
-     * clients are in view, is skipped and left as it is.
+     * rejected, with no client yet, or of a record type the person may not see, is skipped and left as it is.
      *
      * @param  iterable<IncomingUpdate>  $updates
      * @return array{applied: int, failed: int, skipped: int}
@@ -92,7 +76,7 @@ final class ApplyIncomingUpdate
         $batchTypes = ImportBatch::withoutGlobalScope(OrganizationScope::class)->whereIn('id', $updates->pluck('import_batch_id')->unique())->pluck('record_type', 'id');
         $result = ['applied' => 0, 'failed' => 0, 'skipped' => 0];
         foreach ($updates->sortBy(fn (IncomingUpdate $update) => self::order($update, $batchTypes[$update->import_batch_id] ?? null)) as $update) {
-            if (! self::inView($user, $update) || $update->needsClient()) {
+            if (! RecordTypes::viewable($user, $update->record_type) || $update->needsClient()) {
                 $result['skipped']++;
 
                 continue;
@@ -123,8 +107,8 @@ final class ApplyIncomingUpdate
     }
 
     /**
-     * Rejects each update, as reject() does. One already applied or rejected, of a record type the person may not see,
-     * or with a client while all clients are in view, is skipped and left as it is.
+     * Rejects each update, as reject() does. One already applied or rejected, or of a record type the person may not
+     * see, is skipped and left as it is.
      *
      * @param  iterable<IncomingUpdate>  $updates
      * @return array{rejected: int, skipped: int}
@@ -136,7 +120,7 @@ final class ApplyIncomingUpdate
         Authorize::to($user, 'incoming.review');
         $result = ['rejected' => 0, 'skipped' => 0];
         foreach ($updates as $update) {
-            if (! self::inView($user, $update)) {
+            if (! RecordTypes::viewable($user, $update->record_type)) {
                 $result['skipped']++;
 
                 continue;
@@ -150,16 +134,6 @@ final class ApplyIncomingUpdate
         }
 
         return $result;
-    }
-
-    /**
-     * Whether the person may see the update's record type, and it is reviewed in the view: across all clients only one
-     * with no client is.
-     */
-    private static function inView(User $user, IncomingUpdate $update): bool
-    {
-        return RecordTypes::viewable($user, $update->record_type)
-            && (! app(Tenancy::class)->viewingAllOrganizations() || $update->organization_id === null);
     }
 
     /**
@@ -211,29 +185,24 @@ final class ApplyIncomingUpdate
     }
 
     /**
-     * Writes the update to its record in its client, or the client picked for it, as the person or company API token,
-     * or as the source when there is neither, and marks it applied. A refusal keeps its state, or marks it failed when asked.
+     * Writes the update to its record in its client, as the person or company API token, or as the source when there is
+     * neither, and marks it applied. A refusal keeps its state, or marks it failed when asked.
      */
-    private function write(?Actor $actor, IncomingUpdate $update, ?Organization $client = null, bool $failOnRefusal = false): Model
+    private function write(?Actor $actor, IncomingUpdate $update, bool $failOnRefusal = false): Model
     {
         $source = app(Sources::class)->get($update->source);
-        $picked = $update->organization_id === null ? $client : null;
+        if ($update->needsClient()) {
+            throw ValidationException::withMessages(['client' => 'It has no client: it waits until its connection\'s client is picked on the Sources page.']);
+        }
         // A record no client owns, waiting with no client, is written as the client in view writes one.
-        $organization = $client ?? $update->organization ?? ($update->needsClient()
-            ? throw ValidationException::withMessages(['client' => 'Pick a client before applying this update.']) : app(Tenancy::class)->organization());
+        $organization = $update->organization ?? app(Tenancy::class)->organization();
 
         try {
-            return app(Tenancy::class)->inOrganization($organization, fn () => DB::transaction(function () use ($actor, $update, $source, $picked) {
+            return app(Tenancy::class)->inOrganization($organization, fn () => DB::transaction(function () use ($actor, $update, $source) {
                 $this->lockPending($update);
-                if ($picked !== null) {
-                    activity()->withoutLogs(fn () => $update->forceFill(['organization_id' => $picked->getKey()])->save());
-                    if ($update->record_id === null && ($matched = $this->matchedIn($actor, $update, $picked, $source)) !== null) {
-                        return $matched;
-                    }
-                }
                 $writer = (new RecordWriters($actor, new ImportLinks, new ImportReport))->withOwnFieldKeys()->for($update->record_type);
                 if ($update->kind === 'delete') {
-                    return Authorize::asUndo($actor, fn () => $this->delete($actor, $update, $writer, $source, $picked));
+                    return Authorize::asUndo($actor, fn () => $this->delete($actor, $update, $writer, $source));
                 }
                 $values = RecordTypes::open($update->record_type, array_map(fn (array $field) => $field['new'], $update->values));
                 $checkboxes = RecordTypes::checkboxes($update->record_type);
@@ -263,12 +232,15 @@ final class ApplyIncomingUpdate
                 $writes = function () use ($actorType, $actor, $writer, $type, $record, $values, $custom, $row, $update, $source, &$replaced) {
                     return Audit::as($actorType, function () use ($actor, $writer, $type, $record, $values, $custom, $row, $update, &$replaced) {
                         if ($record === null) {
-                            $record = $writer['write']($values + ($custom === [] ? [] : ['custom' => json_encode($custom)]), '');
+                            $record = ($writer['add'] ?? $writer['write'])($values + ($custom === [] ? [] : ['custom' => json_encode($custom)]), '');
                         } else {
-                            ($writer['change'] ?? $writer['update'])($record, $values + ($custom === [] ? [] : ['custom' => $custom]));
+                            ($writer[$update->kind === 'undo' ? 'restore' : 'change'] ?? $writer['change'] ?? $writer['update'])($record, $values + ($custom === [] ? [] : ['custom' => $custom]));
                         }
                         if (isset($type['values']) && method_exists($type['values'], 'handOver')) {
                             $replaced = $type['values']::handOver($actor, $record, $row);
+                        }
+                        if (isset($type['values']) && method_exists($type['values'], 'cleared')) {
+                            $replaced = $type['values']::cleared($record, $row);
                         }
                         if ($update->source_record_id !== null) {
                             SourceLink::linkRecord($update->source, $update->record_type, $update->source_record_id, $record, self::connectionOf($update));
@@ -282,18 +254,17 @@ final class ApplyIncomingUpdate
                 };
                 $record = $update->kind === 'undo' ? Authorize::asUndo($actor, $writes) : $writes();
 
-                // What the hand over replaced is kept with the update, so undoing it puts it back.
+                // The status the hand over replaced, or a field the write cleared, is kept with the update for an undo.
                 $recorded = $update->record_id !== null && $update->kind !== 'undo' ? $replaced : [];
                 activity()->withoutLogs(fn () => $update->forceFill(['state' => IncomingUpdate::APPLIED, 'record_id' => $record->getKey(), 'reason' => null,
                     'values' => [...$update->values, ...$recorded], ...self::resolvedBy($actor), 'resolved_at' => now()])->save());
-                Audit::record('incoming_update', 'applied', $update, ['source' => $update->source, 'record_type' => $update->record_type, 'values' => RecordTypes::masked($update->record_type, $update->values),
-                    ...($picked === null ? [] : ['client' => $picked->name])]);
+                Audit::record('incoming_update', 'applied', $update, ['source' => $update->source, 'record_type' => $update->record_type, 'values' => RecordTypes::masked($update->record_type, $update->values)]);
 
                 return $record;
             }));
         } catch (ValidationException|AuthorizationException|Conflict $e) {
             $reason = $e instanceof ValidationException ? (collect($e->errors())->flatten()->first() ?? $e->getMessage()) : $e->getMessage();
-            // The client picked is rolled back with the rest, so the update is taken as it is stored.
+            // What the write changed on the update is rolled back, so it is taken as it is stored.
             $fresh = $update->fresh();
             if (in_array($fresh?->state, IncomingUpdate::OPEN, true)) {
                 $update->setRawAttributes($fresh->getAttributes(), true);
@@ -313,7 +284,7 @@ final class ApplyIncomingUpdate
      *
      * @throws Conflict when the record is gone, edited since or in use
      */
-    private function delete(?Actor $actor, IncomingUpdate $update, array $writer, Source $source, ?Organization $picked): Model
+    private function delete(?Actor $actor, IncomingUpdate $update, array $writer, Source $source): Model
     {
         $record = $update->record() ?? throw new Conflict('The record this update deletes is gone.');
         if (($reason = UndoBatch::keptBecause($update->record_type, $record, $update->created_at)) !== null) {
@@ -328,39 +299,7 @@ final class ApplyIncomingUpdate
         }, $source->name);
 
         activity()->withoutLogs(fn () => $update->forceFill(['state' => IncomingUpdate::APPLIED, 'reason' => null, ...self::resolvedBy($actor), 'resolved_at' => now()])->save());
-        Audit::record('incoming_update', 'applied', $update, ['source' => $update->source, 'record_type' => $update->record_type, 'values' => RecordTypes::masked($update->record_type, $update->values),
-            ...($picked === null ? [] : ['client' => $picked->name])]);
-
-        return $record;
-    }
-
-    /**
-     * Matches a new record the update proposes against the records of the client picked for it. On a hit nothing new is
-     * written: the record is linked to the source, and the update becomes a change to it, left to review with the fields
-     * that differ (logged as matched), or marked applied when none does.
-     *
-     * @return Model|null the record matched, or null when none is
-     */
-    private function matchedIn(?Actor $actor, IncomingUpdate $update, Organization $picked, Source $source): ?Model
-    {
-        $match = app(Intake::class)->matched($update->source, $update->record_type, array_map(fn (array $field) => $field['new'], $update->values), $update);
-        if ($match === null) {
-            return null;
-        }
-        [$record, $diff] = $match;
-        $actorType = app(AuditContext::class)->actorType() ?? 'user';
-        if ($update->source_record_id !== null) {
-            Audit::as($actorType, fn () => SourceLink::linkRecord($update->source, $update->record_type, $update->source_record_id, $record, self::connectionOf($update)), $source->name);
-        }
-        $properties = ['source' => $update->source, 'record_type' => $update->record_type, 'values' => RecordTypes::masked($update->record_type, $diff), 'client' => $picked->name];
-        if ($diff === []) {
-            activity()->withoutLogs(fn () => $update->forceFill(['kind' => 'changed', 'record_id' => $record->getKey(), 'values' => [], 'state' => IncomingUpdate::APPLIED,
-                'reason' => null, ...self::resolvedBy($actor), 'resolved_at' => now()])->save());
-            Audit::record('incoming_update', 'applied', $update, $properties);
-        } else {
-            activity()->withoutLogs(fn () => $update->forceFill(['kind' => 'changed', 'record_id' => $record->getKey(), 'values' => $diff])->save());
-            Audit::record('incoming_update', 'matched', $update, $properties);
-        }
+        Audit::record('incoming_update', 'applied', $update, ['source' => $update->source, 'record_type' => $update->record_type, 'values' => RecordTypes::masked($update->record_type, $update->values)]);
 
         return $record;
     }

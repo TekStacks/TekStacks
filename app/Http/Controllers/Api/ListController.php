@@ -25,12 +25,10 @@ use App\Models\AssetField;
 use App\Models\AssetTagSeries;
 use App\Models\AssetType;
 use App\Models\Department;
-use App\Models\Employee;
 use App\Models\Location;
 use App\Models\Manufacturer;
 use App\Models\Status;
 use App\Models\Vendor;
-use App\Writes\Authorize;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -58,8 +56,8 @@ class ListController extends ApiController
     /**
      * Add a location
      *
-     * Added to the client, with any of its details. The branch manager is one of the client's employees and needs
-     * `employees.view` to name. Needs `catalog.manage`.
+     * Added to the client, with any of its details. An Employee custom field names one of the client's employees and
+     * needs `employees.view` to fill. Needs `catalog.manage`.
      *
      * @bodyParam name string required Example: Westside Branch
      * @bodyParam address_line1 string Street address. Example: 410 Oak Street
@@ -74,18 +72,17 @@ class ListController extends ApiController
      * @bodyParam phones[].label string Up to 30 characters, such as Main or Member support fax. No-example
      * @bodyParam phones[].number string required No-example
      * @bodyParam phones[].kind string phone or fax; phone when left out. No-example
-     * @bodyParam manager string The branch manager, an employee's id. No-example
      * @bodyParam notes string No-example
-     * @bodyParam custom object Custom fields for locations, by key. No-example
+     * @bodyParam custom object Custom fields for locations, by key. An Employee field takes an employee's id, and reads as `id`, `name`, `email` (with `employees.view`) and `left`. No-example
      * @bodyParam client string The client, for a token for all clients. Example: :client
      *
      * @apiResource 201 App\Http\Resources\LocationResource
      */
     public function addLocation(Request $request, OrganizationLists $lists): JsonResponse
     {
-        $body = $this->body($request, [...self::LOCATION_FIELDS, 'manager', 'custom']);
+        $body = $this->body($request, [...self::LOCATION_FIELDS, 'custom']);
         $this->requireClient();
-        $location = $this->named(self::locationNames(), fn () => $lists->saveLocation($this->token($request), null, $this->locationData($request, $body)));
+        $location = $this->named(self::locationNames(), fn () => $lists->saveLocation($this->token($request), null, $this->locationData($body)));
 
         return $this->one($request, $location->fresh(), LocationResource::class, status: 201);
     }
@@ -93,8 +90,8 @@ class ListController extends ApiController
     /**
      * Edit a location
      *
-     * Only the fields sent change: its name and any of its details. `manager` null names none. Needs `catalog.manage`,
-     * and `employees.view` to change the branch manager.
+     * Only the fields sent change: its name and any of its details. Needs `catalog.manage`, and
+     * `employees.view` to change who an Employee custom field names.
      *
      * @bodyParam name string Example: Main office
      * @bodyParam address_line1 string Street address. Example: 410 Oak Street
@@ -109,9 +106,8 @@ class ListController extends ApiController
      * @bodyParam phones[].label string Up to 30 characters, such as Main or Member support fax. No-example
      * @bodyParam phones[].number string required No-example
      * @bodyParam phones[].kind string phone or fax; phone when left out. No-example
-     * @bodyParam manager string The branch manager, an employee's id, or null. No-example
      * @bodyParam notes string No-example
-     * @bodyParam custom object Custom fields for locations, by key; a field left out keeps its value. No-example
+     * @bodyParam custom object Custom fields for locations, by key; a field left out keeps its value and null clears it. An Employee field takes an employee's id, and reads as `id`, `name`, `email` (with `employees.view`) and `left`. No-example
      *
      * @apiResource App\Http\Resources\LocationResource
      */
@@ -119,8 +115,8 @@ class ListController extends ApiController
     {
         $location = $this->find(Location::class, $location);
         $this->workIn($location);
-        $body = $this->body($request, [...self::LOCATION_FIELDS, 'manager', 'custom']);
-        $this->named(self::locationNames(), fn () => $lists->saveLocation($this->token($request), $location, $this->locationData($request, $body)));
+        $body = $this->body($request, [...self::LOCATION_FIELDS, 'custom']);
+        $this->named(self::locationNames(), fn () => $lists->saveLocation($this->token($request), $location, $this->locationData($body)));
 
         return $this->one($request, $location->fresh(), LocationResource::class);
     }
@@ -522,11 +518,11 @@ class ListController extends ApiController
     /**
      * Add a custom field
      *
-     * Its kind and what it applies to are fixed once added, so stored values keep their meaning. Needs
-     * `catalog.manage`.
+     * What it applies to is fixed once added, and its kind once a record has a value for it, so stored values keep their
+     * meaning. Needs `catalog.manage`.
      *
      * @bodyParam label string required Example: Cost center
-     * @bodyParam kind string required text, long_text, number, date, boolean or select. Example: text
+     * @bodyParam kind string required text, long_text, number, date, boolean, select or employee (locations only). Example: text
      * @bodyParam applies_to string equipment (the default), vendor, location or virtual_machine. Example: equipment
      * @bodyParam help string Shown under the field on the form. No-example
      * @bodyParam options string[] The choices, for a select. No-example
@@ -547,11 +543,13 @@ class ListController extends ApiController
     /**
      * Edit a custom field
      *
-     * Only the fields sent change; the kind and what it applies to cannot. Needs `catalog.manage`.
+     * Only the fields sent change. The kind changes only while no record has a value for the field, archived records
+     * included, and what it applies to cannot change. Needs `catalog.manage`.
      *
      * @bodyParam label string No-example
+     * @bodyParam kind string text, long_text, number, date, boolean, select or employee (locations only). No-example
      * @bodyParam help string No-example
-     * @bodyParam options string[] The choices, for a select. No-example
+     * @bodyParam options string[] The choices, for a select; required when the kind becomes select. No-example
      * @bodyParam types string[] Only for these equipment types, replacing its types; none for every type. No-example
      * @bodyParam required boolean Example: true
      *
@@ -562,9 +560,6 @@ class ListController extends ApiController
         $this->shared($request);
         $field = $this->field($field);
         $body = $this->body($request, ['label', 'kind', 'applies_to', 'help', 'options', 'types', 'required']);
-        if (array_key_exists('kind', $body)) {
-            throw ValidationException::withMessages(['kind' => ['A field\'s kind is fixed once it is added.']]);
-        }
         if (array_key_exists('applies_to', $body)) {
             throw ValidationException::withMessages(['applies_to' => ['What a field applies to is fixed once it is added.']]);
         }
@@ -829,28 +824,23 @@ class ListController extends ApiController
     }
 
     /**
-     * A location's body as OrganizationLists takes it: the manager, an employee of the client, resolved to its key.
-     * Naming one needs employees.view before it is looked up, so a refusal never says whether that employee exists.
+     * A location's body as OrganizationLists takes it.
      *
      * @param  array<string, mixed>  $body
      * @return array<string, mixed>
      */
-    private function locationData(Request $request, array $body): array
+    private function locationData(array $body): array
     {
-        if (array_key_exists('manager', $body)) {
-            Authorize::to($this->token($request), 'employees.view');
-        }
-        $this->strings([...Arr::except(Arr::only($body, self::LOCATION_FIELDS), ['phones', 'latitude', 'longitude']), ...Arr::only($body, ['manager'])]);
+        $this->strings(Arr::except(Arr::only($body, self::LOCATION_FIELDS), ['phones', 'latitude', 'longitude']));
         Validator::make($body, ['phones' => ['sometimes', 'nullable', 'array'], 'custom' => ['sometimes', 'nullable', 'array']])->validate();
 
-        return $this->translate($body, [...array_combine(self::LOCATION_FIELDS, self::LOCATION_FIELDS), 'custom' => 'custom'],
-            ['manager' => ['manager_employee_id', Employee::class]]);
+        return $this->translate($body, [...array_combine(self::LOCATION_FIELDS, self::LOCATION_FIELDS), 'custom' => 'custom']);
     }
 
     /** @return array<string, string> */
     private static function locationNames(): array
     {
-        return [...array_combine(self::LOCATION_FIELDS, self::LOCATION_FIELDS), 'manager_employee_id' => 'manager'];
+        return array_combine(self::LOCATION_FIELDS, self::LOCATION_FIELDS);
     }
 
     /** @param  array<string, mixed>  $body */

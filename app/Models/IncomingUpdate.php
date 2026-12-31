@@ -19,8 +19,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * put back (undo, where `applied` holds the value the batch wrote beside each field's old and new), or a record the
  * batch created deleted (delete, `values` holding what it has). `values` holds each field's old and new value
  * ({field: {old, new}}). Its `state` is pending, failed (with the `reason`; `resolved_at` is when it failed), applied or
- * rejected. One from a connection with no client has none, and shows only across all clients: a record a client owns
- * waits there until someone picks one, and one no client owns is applied there as it is.
+ * rejected. One left waiting by a connection with no client has none, and shows in no client's list until
+ * the connection's client is picked. Read across every client, one for a record no client owns can be applied as it is.
  */
 class IncomingUpdate extends Model implements OrganizationOptional
 {
@@ -60,7 +60,7 @@ class IncomingUpdate extends Model implements OrganizationOptional
         return ['values' => 'array', 'resolved_at' => 'datetime'];
     }
 
-    /** Whether it waits for someone to pick its client: it has none, and its record type belongs to a client. */
+    /** Whether it waits for its connection's client to be picked: it has none, and its record type belongs to a client. */
     public function needsClient(): bool
     {
         return $this->organization_id === null && in_array(BelongsToOrganization::class, class_uses_recursive(RecordWriters::MODELS[$this->record_type]), true);

@@ -6,6 +6,7 @@ use App\Inbox\KeptInInbox;
 use App\Models\AssetCustody;
 use App\Models\Tenant;
 use App\Notifications\Concerns\Greets;
+use App\Support\RecordLink;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -59,6 +60,6 @@ class LoanReminder extends Notification implements KeptInInbox
                 ? "The {$what} you lent to {$borrower} was due back on {$due} and has not been checked in."
                 : "The {$what} you lent to {$borrower} is due back tomorrow, {$due}.")
             ->line($custody->employee?->email ? "They were reminded at {$custody->employee->email}." : 'They have no email address on file, so they were not reminded.')
-            ->action('Open the equipment', $this->tenant->url('/assets/'.$asset->public_id));
+            ->action('Open the equipment', RecordLink::for($this->tenant, $asset));
     }
 }

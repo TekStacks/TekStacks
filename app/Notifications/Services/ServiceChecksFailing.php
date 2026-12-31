@@ -6,6 +6,7 @@ use App\Inbox\KeptInInbox;
 use App\Models\Service;
 use App\Models\Tenant;
 use App\Notifications\Concerns\Greets;
+use App\Support\RecordLink;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -37,7 +38,7 @@ class ServiceChecksFailing extends Notification implements KeptInInbox
             ? 'The date kept on the record is '.$service->expires_on->toFormattedDateString().'.'
             : 'The record has no expiry date.');
 
-        return $mail->action('Open the service', $this->tenant->url('/services/'.$service->public_id))
+        return $mail->action('Open the service', RecordLink::for($this->tenant, $service))
             ->line($this->listed
                 ? "You are on {$this->whose} list for renewal reminders. An Admin can change it in Settings, Renewal reminders."
                 : "You are on this service's reminder list. To stop, open it and choose Stop reminding me.");

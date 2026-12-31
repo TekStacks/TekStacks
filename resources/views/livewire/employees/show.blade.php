@@ -37,7 +37,7 @@
 
     <div class="grid gap-6 lg:grid-cols-3">
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Details</h2>
+            <x-heading :level="2" title="Details" flush />
             <dl class="mt-4 space-y-3">
                 @forelse ($details as $label => $value)
                     <div>
@@ -57,7 +57,7 @@
             <x-docs.mentioned-in :names="[$employee->name, $employee->email]" />
             <x-changes.touching :subject="$employee" />
             <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Has now</h2>
+                <x-heading :level="2" title="Has now" flush />
                 @if ($current->isEmpty())
                     <p class="mt-4 text-sm text-gray-500">No equipment assigned.</p>
                 @else
@@ -79,7 +79,7 @@
             </section>
 
             <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Had before</h2>
+                <x-heading :level="2" title="Had before" flush />
                 @if ($past->isEmpty())
                     <p class="mt-4 text-sm text-gray-500">Nothing returned yet.</p>
                 @else

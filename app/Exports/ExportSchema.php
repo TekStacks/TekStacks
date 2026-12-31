@@ -37,6 +37,7 @@ final class ExportSchema
         'clusters' => 'archived_at',
         'departments' => 'archived_at',
         'doc_pages' => 'archived_at',
+        'doc_spaces' => 'archived_at',
         'employees' => ['account_enabled', false],
         'file_shares' => 'revoked_at',
         'files' => 'archived_at',
@@ -65,12 +66,17 @@ final class ExportSchema
     private const BELONGS = ['activity_log.subject_id'];
 
     /**
-     * Columns exports from earlier versions carry that this version no longer has, as the table each points at. An
-     * import still reads them.
+     * Columns exports from earlier versions carry that this version no longer has, as the table each points at, or null
+     * for a plain value. An import still reads them, and a table of which every column is here.
      *
-     * @var array<string, array<string, string>>
+     * @var array<string, array<string, ?string>>
      */
-    private const RETIRED = ['asset_fields' => ['asset_type_id' => 'asset_types']];
+    private const RETIRED = [
+        'asset_fields' => ['asset_type_id' => 'asset_types'],
+        'doc_folders' => ['public_id' => null, 'organization_id' => 'organizations', 'parent_id' => 'doc_folders', 'name' => null, 'created_at' => null, 'updated_at' => null],
+        'doc_pages' => ['folder_id' => 'doc_folders'],
+        'locations' => ['manager_employee_id' => 'employees'],
+    ];
 
     /** Tables without a tenant_id whose rows a column names the owning company of. */
     private const OWNER = ['device_models' => 'added_by_company_id'];
@@ -111,6 +117,12 @@ final class ExportSchema
         return [...$this->owned()->all(), ...$this->children()->keys()->all()];
     }
 
+    /** @return list<string> the tables an export of this version or an earlier one may carry */
+    public function importTables(): array
+    {
+        return array_values(array_unique([...$this->tables(), ...array_keys(self::RETIRED)]));
+    }
+
     /**
      * What each written column of a table is: kept as it is, a pointer to another table's public id, or a polymorphic
      * pointer whose type is in the named column. Columns left out are not in the list.
@@ -137,14 +149,13 @@ final class ExportSchema
     }
 
     /**
-     * What an import reads in each column of a table: the plan, and the columns earlier versions exported, each a pointer
-     * to another table's public id.
+     * What an import reads in each column of a table: the plan, and the columns earlier versions exported.
      *
      * @return Collection<string, array{0: 'keep'|'ref'|'morph', 1: ?string, 2: string}>
      */
     public function importPlan(string $table): Collection
     {
-        return $this->plan($table)->merge(collect(self::RETIRED[$table] ?? [])->map(fn (string $target, string $column) => ['ref', $target, $column]));
+        return $this->plan($table)->merge(collect(self::RETIRED[$table] ?? [])->map(fn (?string $target, string $column) => [$target === null ? 'keep' : 'ref', $target, $column]));
     }
 
     /**

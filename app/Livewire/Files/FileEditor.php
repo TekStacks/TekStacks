@@ -41,13 +41,6 @@ class FileEditor extends Component implements HasSchemas
         $this->file = $file?->exists ? $file : null;
         abort_if($this->file !== null && ($this->file->isDeleted() || (! $this->file->isSnippet() && ! $this->file->isEditableText())), 404);
 
-        if ($this->file === null && app(Tenancy::class)->viewingAllOrganizations()) {
-            Notification::make()->title('Pick a client in the switcher first')->warning()->send();
-            $this->redirectRoute('files.index');
-
-            return;
-        }
-
         $version = $this->file?->currentVersion;
         $this->form->fill(match (true) {
             $this->file === null => ['parts' => [['name' => 'script.ps1', 'language' => 'powershell', 'content' => '']]],

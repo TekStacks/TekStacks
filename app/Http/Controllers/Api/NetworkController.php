@@ -6,6 +6,7 @@ use App\Http\Resources\CircuitResource;
 use App\Http\Resources\IpAddressResource;
 use App\Http\Resources\IpRangeResource;
 use App\Http\Resources\PowerCircuitResource;
+use App\Http\Resources\PrivateNetworkResource;
 use App\Http\Resources\PublishedServiceResource;
 use App\Http\Resources\RoomResource;
 use App\Http\Resources\SubnetResource;
@@ -16,6 +17,7 @@ use App\Models\IpAddress;
 use App\Models\IpRange;
 use App\Models\Location;
 use App\Models\PowerCircuit;
+use App\Models\PrivateNetwork;
 use App\Models\PublishedService;
 use App\Models\Room;
 use App\Models\Subnet;
@@ -24,6 +26,7 @@ use App\Models\VirtualMachine;
 use App\Models\Vlan;
 use App\Network\Circuits;
 use App\Network\Power;
+use App\Network\PrivateNetworks;
 use App\Network\PublishedServices;
 use App\Network\Rooms;
 use App\Network\Subnets;
@@ -38,8 +41,9 @@ use Illuminate\Validation\Rule;
 
 /**
  * The Infrastructure stack's network records: VLANs, subnets with their named ranges and recorded
- * addresses, circuits, rooms and power circuits. Read with network.view, written with network.manage, through the
- * classes the screens use with the token as the actor. Releasing an address is the only way one goes.
+ * addresses, circuits, private networks, rooms and power circuits. Read with network.view, written with
+ * network.manage, through the classes the screens use with the token as the actor. Releasing an address is the only way
+ * one goes.
  * Racks are RackController; ports, LAGs, cables and power feeds are PortController.
  *
  * @group Infrastructure
@@ -47,7 +51,7 @@ use Illuminate\Validation\Rule;
  *
  * @subgroup Network
  *
- * @subgroupDescription VLANs, subnets with their named ranges and recorded addresses, circuits, rooms and power circuits.
+ * @subgroupDescription VLANs, subnets with their named ranges and recorded addresses, circuits, private networks, rooms and power circuits.
  */
 class NetworkController extends ApiController
 {
@@ -60,11 +64,19 @@ class NetworkController extends ApiController
 
     private const ADDRESS = ['address' => 'address', 'kind' => 'kind', 'holder' => 'holder', 'hostname' => 'hostname', 'note' => 'note'];
 
-    private const CIRCUIT = ['circuit_id' => 'circuit_id', 'secondary_circuit_id' => 'secondary_circuit_id', 'kind' => 'kind', 'speed' => 'speed',
+    private const CIRCUIT = ['circuit_id' => 'circuit_id', 'secondary_circuit_id' => 'secondary_circuit_id', 'owned' => 'owned', 'kind' => 'kind',
+        'internet_service' => 'internet_service', 'speed' => 'speed',
         'status' => 'status', 'support_phone' => 'support_phone', 'account_number' => 'account_number', 'billing_account_number' => 'billing_account_number',
-        'internal_account_number' => 'internal_account_number', 'monthly_cost' => 'monthly_cost', 'installed_on' => 'installed_on', 'notes' => 'notes'];
+        'internal_account_number' => 'internal_account_number', 'monthly_cost' => 'monthly_cost', 'planned_install_on' => 'planned_install_on',
+        'installed_on' => 'installed_on', 'disconnected_on' => 'disconnected_on', 'notes' => 'notes'];
+
+    /** What a circuit's body names by public id: each one's column and model. */
+    private const CIRCUIT_REFERENCES = ['vendor' => ['vendor_id', Vendor::class], 'private_network' => ['private_network_id', PrivateNetwork::class],
+        'subnet' => ['subnet_id', Subnet::class], 'upstream' => ['upstream_circuit_id', Circuit::class], 'replaces' => ['replaces_circuit_id', Circuit::class]];
 
     private const CELLULAR = ['line_number' => 'line_number', 'imei' => 'imei', 'sim_iccid' => 'sim_iccid'];
+
+    private const PRIVATE_NETWORK = ['name' => 'name', 'kind' => 'kind', 'notes' => 'notes'];
 
     private const SERVICE = ['name' => 'name', 'kind' => 'kind', 'external_address' => 'external_address', 'internal_address' => 'internal_address',
         'ports' => 'ports', 'notes' => 'notes'];
@@ -458,7 +470,7 @@ class NetworkController extends ApiController
      * Needs `network.view` and the plan's Network documentation.
      *
      * @queryParam status string active, planned or disconnected. No-example
-     * @queryParam kind string internet, mpls, p2p, dark_fiber, cellular or other. No-example
+     * @queryParam kind string internet, mpls, vpls, p2p, dark_fiber, cellular or other. No-example
      * @queryParam location string Either end's location. No-example
      * @queryParam search string Matches the circuit id, account number or provider. No-example
      * @queryParam limit integer Up to 100 records, 25 by default. Example: 25
@@ -477,8 +489,7 @@ class NetworkController extends ApiController
         $query = Circuit::query()->when($request->filled('status'), fn (Builder $q) => $q->where('status', $request->query('status')))
             ->when($request->filled('kind'), fn (Builder $q) => $q->where('kind', $request->query('kind')));
         if ($request->filled('location')) {
-            $location = PublicIds::key(Location::class, $request->query('location')) ?? 0;
-            $query->where(fn (Builder $q) => $q->where('a_location_id', $location)->orWhere('z_location_id', $location));
+            $query->withEndAt(PublicIds::key(Location::class, $request->query('location')) ?? 0);
         }
         if ($request->filled('search')) {
             $like = ReferenceController::like($request->query('search'));
@@ -504,11 +515,16 @@ class NetworkController extends ApiController
     /**
      * Add a circuit
      *
-     * Needs `network.manage` and the plan's Network documentation.
+     * Its kind says which ends it needs: `internet` its location, on `a` or `z`; `p2p` and `dark_fiber` both ends;
+     * `mpls`, `vpls` and `other` the A end; `cellular` none. An end is given by a location, or by equipment that is at one.
+     * An `mpls` or `vpls` circuit names a private network or a Z end, not both. Needs `network.manage` and the plan's
+     * Network documentation.
      *
-     * @bodyParam vendor string required The provider, a vendor's id. Example: :vendor
-     * @bodyParam kind string required internet, mpls, p2p, dark_fiber, cellular or other. Example: internet
+     * @bodyParam vendor string The provider, a vendor's id. Required unless the circuit is owned. Example: :vendor
+     * @bodyParam owned boolean Whether the company owns it, for p2p and dark_fiber only. An owned circuit has no vendor, support phone, account numbers or monthly cost. No-example
+     * @bodyParam kind string required internet, mpls, vpls, p2p, dark_fiber, cellular or other. Example: internet
      * @bodyParam circuit_id string The provider's circuit id. Example: CB-881234
+     * @bodyParam internet_service string dedicated or broadband, for an internet circuit only, or null for neither. No-example
      * @bodyParam speed string Example: 1 Gbps
      * @bodyParam secondary_circuit_id string A second reference from the provider, such as a Local ID. No-example
      * @bodyParam cellular object A cellular circuit's line_number, imei and sim_iccid. No-example
@@ -516,18 +532,22 @@ class NetworkController extends ApiController
      * @bodyParam cellular.imei string No-example
      * @bodyParam cellular.sim_iccid string No-example
      * @bodyParam upstream string The circuit it reaches the internet through, a circuit's id, or null for its own. No-example
+     * @bodyParam replaces string The circuit it takes over from, a circuit's id, or null for none. No-example
      * @bodyParam billing_account_number string The provider's billing account, when it bills several circuits under one. No-example
      * @bodyParam status string active, planned or disconnected. No-example
      * @bodyParam a object The A end: location and equipment ids.
      * @bodyParam a.location string Example: :location
      * @bodyParam a.equipment string No-example
      * @bodyParam z object The Z end, the same way. No-example
+     * @bodyParam private_network string The private network an mpls or vpls circuit runs into, one of its kind, or null for none. No-example
      * @bodyParam subnet string Its IP block: the id of the client's subnet that holds its public addresses. No-example
      * @bodyParam support_phone string Empty uses the provider's Support contact. No-example
      * @bodyParam account_number string The provider's account number. No-example
      * @bodyParam internal_account_number string The company's own reference, such as a cost center. No-example
      * @bodyParam monthly_cost number No-example
+     * @bodyParam planned_install_on string When a planned circuit is to be installed, YYYY-MM-DD. No-example
      * @bodyParam installed_on string YYYY-MM-DD. No-example
+     * @bodyParam disconnected_on string When a disconnected circuit ended, YYYY-MM-DD. No-example
      * @bodyParam notes string No-example
      * @bodyParam client string The client, for a token for all clients. Example: :client
      *
@@ -535,7 +555,7 @@ class NetworkController extends ApiController
      */
     public function storeCircuit(Request $request, Circuits $circuits): JsonResponse
     {
-        $body = $this->body($request, [...array_keys(self::CIRCUIT), 'vendor', 'a', 'z', 'subnet', 'upstream', 'cellular']);
+        $body = $this->body($request, [...array_keys(self::CIRCUIT), ...array_keys(self::CIRCUIT_REFERENCES), 'a', 'z', 'cellular']);
         $this->requireClient();
         $circuit = $this->named($this->circuitNames(), fn () => $circuits->add($this->token($request), $this->circuitData($body)));
 
@@ -545,12 +565,18 @@ class NetworkController extends ApiController
     /**
      * Edit a circuit
      *
-     * Only the fields sent change, an end's keys included. Needs `network.manage` and the plan's Network
-     * documentation.
+     * Only the fields sent change, an end's keys included. The circuit needs the ends of its kind, as when adding one,
+     * so an older circuit without one is refused until it is sent. Changing `kind` clears what the new kind does not
+     * use: the Z end for `internet` and `cellular`, the `cellular` fields for any other kind, `internet_service` for any
+     * but `internet`, `private_network` unless one of the new kind is sent, and `owned` for any but `p2p` and
+     * `dark_fiber`. Changing `status` from `disconnected` clears `disconnected_on`. Marking a circuit active leaves the one
+     * it replaces as it is. Needs `network.manage` and the plan's Network documentation.
      *
-     * @bodyParam vendor string No-example
-     * @bodyParam kind string internet, mpls, p2p, dark_fiber, cellular or other. No-example
+     * @bodyParam vendor string The provider, a vendor's id. No-example
+     * @bodyParam owned boolean Whether the company owns it, for p2p and dark_fiber only. true clears the vendor, support phone, account numbers and monthly cost. No-example
+     * @bodyParam kind string internet, mpls, vpls, p2p, dark_fiber, cellular or other. No-example
      * @bodyParam circuit_id string The provider's circuit id. Example: CB-881234
+     * @bodyParam internet_service string dedicated or broadband, for an internet circuit only, or null for neither. No-example
      * @bodyParam speed string Example: 1 Gbps
      * @bodyParam secondary_circuit_id string A second reference from the provider, such as a Local ID. No-example
      * @bodyParam cellular object A cellular circuit's line_number, imei and sim_iccid. No-example
@@ -558,18 +584,22 @@ class NetworkController extends ApiController
      * @bodyParam cellular.imei string No-example
      * @bodyParam cellular.sim_iccid string No-example
      * @bodyParam upstream string The circuit it reaches the internet through, a circuit's id, or null for its own. No-example
+     * @bodyParam replaces string The circuit it takes over from, a circuit's id, or null for none. No-example
      * @bodyParam billing_account_number string The provider's billing account, when it bills several circuits under one. No-example
      * @bodyParam status string active, planned or disconnected. No-example
      * @bodyParam a object The A end: location and equipment ids.
      * @bodyParam a.location string Example: :location
      * @bodyParam a.equipment string No-example
      * @bodyParam z object The Z end, the same way. No-example
+     * @bodyParam private_network string The private network an mpls or vpls circuit runs into, one of its kind, or null for none. No-example
      * @bodyParam subnet string Its IP block: the id of the client's subnet that holds its public addresses. No-example
      * @bodyParam support_phone string Empty uses the provider's Support contact. No-example
      * @bodyParam account_number string The provider's account number. No-example
      * @bodyParam internal_account_number string The company's own reference, such as a cost center. No-example
      * @bodyParam monthly_cost number No-example
+     * @bodyParam planned_install_on string When a planned circuit is to be installed, YYYY-MM-DD. No-example
      * @bodyParam installed_on string YYYY-MM-DD. No-example
+     * @bodyParam disconnected_on string When a disconnected circuit ended, YYYY-MM-DD. No-example
      * @bodyParam notes string No-example
      *
      * @apiResource App\Http\Resources\CircuitResource
@@ -578,10 +608,94 @@ class NetworkController extends ApiController
     {
         $circuit = $this->find(Circuit::class, $circuit);
         $this->workIn($circuit);
-        $body = $this->body($request, [...array_keys(self::CIRCUIT), 'vendor', 'a', 'z', 'subnet', 'upstream', 'cellular']);
+        $body = $this->body($request, [...array_keys(self::CIRCUIT), ...array_keys(self::CIRCUIT_REFERENCES), 'a', 'z', 'cellular']);
         $this->named($this->circuitNames(), fn () => $circuits->save($this->token($request), $circuit, $this->circuitData($body)));
 
         return $this->one($request, $circuit->fresh(), CircuitResource::class);
+    }
+
+    /**
+     * List private networks
+     *
+     * The MPLS and VPLS networks circuits run into. Needs `network.view` and the plan's Network documentation.
+     *
+     * @queryParam kind string mpls or vpls. No-example
+     * @queryParam search string Matches the name. No-example
+     * @queryParam limit integer Up to 100 records, 25 by default. Example: 25
+     * @queryParam starting_after string The last id of the page before, to get the next page. No-example
+     * @queryParam ending_before string The first id of the page after, to go back a page. No-example
+     * @queryParam updated_since string Only records changed at or after this time, ISO 8601, for syncing. No-example
+     *
+     * @apiResourceCollection App\Http\Resources\PrivateNetworkResource
+     */
+    public function privateNetworks(Request $request): JsonResponse
+    {
+        $this->validateQuery($request, ['kind' => ['sometimes', Rule::in(array_keys(PrivateNetwork::KINDS))], 'search' => ['sometimes', 'string', 'max:100']]);
+        $query = PrivateNetwork::query()->when($request->filled('kind'), fn (Builder $q) => $q->where('kind', $request->query('kind')))
+            ->when($request->filled('search'), fn (Builder $q) => $q->where('name', 'like', ReferenceController::like($request->query('search'))));
+
+        return $this->list($request, $query, PrivateNetworkResource::class);
+    }
+
+    /**
+     * Get a private network
+     *
+     * Needs `network.view` and the plan's Network documentation.
+     *
+     * @apiResource App\Http\Resources\PrivateNetworkResource
+     *
+     * @response {"data":{"id":"pvn_Qm7Tz2KpWx","object":"private_network","client":{"id":"org_Lp4Xq9WmRt","name":"Summit IT"},"name":"Summit WAN","kind":"mpls","notes":null,"created_at":"2026-12-30T14:03:00Z","updated_at":"2026-12-30T14:03:00Z"}}
+     */
+    public function privateNetwork(Request $request, string $privateNetwork): JsonResponse
+    {
+        return $this->one($request, $this->find(PrivateNetwork::class, $privateNetwork), PrivateNetworkResource::class);
+    }
+
+    /**
+     * Add a private network
+     *
+     * A name is used once. Put circuits on it with their `private_network`. Needs `network.manage` and the plan's
+     * Network documentation.
+     *
+     * @bodyParam name string required Example: Summit WAN
+     * @bodyParam kind string required mpls or vpls, the kind of the circuits that run into it. Example: mpls
+     * @bodyParam notes string No-example
+     * @bodyParam client string The client, for a token for all clients. Example: :client
+     *
+     * @apiResource 201 App\Http\Resources\PrivateNetworkResource
+     *
+     * @response 201 {"data":{"id":"pvn_Qm7Tz2KpWx","object":"private_network","client":{"id":"org_Lp4Xq9WmRt","name":"Summit IT"},"name":"Summit WAN","kind":"mpls","notes":null,"created_at":"2026-12-30T14:03:00Z","updated_at":"2026-12-30T14:03:00Z"}}
+     */
+    public function storePrivateNetwork(Request $request, PrivateNetworks $networks): JsonResponse
+    {
+        $body = $this->body($request, array_keys(self::PRIVATE_NETWORK));
+        $this->requireClient();
+        $network = $networks->add($this->token($request), $this->translate($body, self::PRIVATE_NETWORK));
+
+        return $this->one($request, $network->fresh(), PrivateNetworkResource::class, status: 201);
+    }
+
+    /**
+     * Edit a private network
+     *
+     * Only the fields sent change. Its kind stays as it is while circuits are on it. Needs `network.manage` and the
+     * plan's Network documentation.
+     *
+     * @bodyParam name string No-example
+     * @bodyParam kind string mpls or vpls. No-example
+     * @bodyParam notes string No-example
+     *
+     * @apiResource App\Http\Resources\PrivateNetworkResource
+     *
+     * @response {"data":{"id":"pvn_Qm7Tz2KpWx","object":"private_network","client":{"id":"org_Lp4Xq9WmRt","name":"Summit IT"},"name":"Summit WAN","kind":"mpls","notes":null,"created_at":"2026-12-30T14:03:00Z","updated_at":"2026-12-30T14:03:00Z"}}
+     */
+    public function updatePrivateNetwork(Request $request, string $privateNetwork, PrivateNetworks $networks): JsonResponse
+    {
+        $network = $this->find(PrivateNetwork::class, $privateNetwork);
+        $this->workIn($network);
+        $networks->save($this->token($request), $network, $this->translate($this->body($request, array_keys(self::PRIVATE_NETWORK)), self::PRIVATE_NETWORK));
+
+        return $this->one($request, $network->fresh(), PrivateNetworkResource::class);
     }
 
     /**
@@ -916,13 +1030,14 @@ class NetworkController extends ApiController
     private function circuitData(array $body): array
     {
         Validator::make($body, [
-            'vendor' => ['nullable', 'string'], 'subnet' => ['nullable', 'string'], 'upstream' => ['nullable', 'string'], 'installed_on' => ['nullable', 'date_format:Y-m-d'],
+            ...array_fill_keys(array_keys(self::CIRCUIT_REFERENCES), ['nullable', 'string']),
+            ...array_fill_keys(['planned_install_on', 'installed_on', 'disconnected_on'], ['nullable', 'date_format:Y-m-d']),
             'cellular' => ['sometimes', 'array:line_number,imei,sim_iccid'], 'cellular.*' => ['nullable', 'string'],
             'a' => ['sometimes', 'array:location,equipment'], 'a.location' => ['nullable', 'string'], 'a.equipment' => ['nullable', 'string'],
             'z' => ['sometimes', 'array:location,equipment'], 'z.location' => ['nullable', 'string'], 'z.equipment' => ['nullable', 'string'],
         ])->validate();
 
-        $data = [...$this->translate($body, self::CIRCUIT, ['vendor' => ['vendor_id', Vendor::class], 'subnet' => ['subnet_id', Subnet::class], 'upstream' => ['upstream_circuit_id', Circuit::class]]),
+        $data = [...$this->translate($body, self::CIRCUIT, self::CIRCUIT_REFERENCES),
             ...$this->translate(is_array($body['cellular'] ?? null) ? $body['cellular'] : [], self::CELLULAR)];
         foreach (['a', 'z'] as $end) {
             foreach (['location' => Location::class, 'equipment' => Asset::class] as $field => $model) {
@@ -938,7 +1053,7 @@ class NetworkController extends ApiController
     /** @return array<string, string> */
     private function circuitNames(): array
     {
-        return [...array_flip(self::CIRCUIT), ...array_map(fn ($f) => "cellular.{$f}", array_flip(self::CELLULAR)), 'vendor_id' => 'vendor', 'subnet_id' => 'subnet', 'upstream_circuit_id' => 'upstream', 'a_location_id' => 'a.location', 'a_asset_id' => 'a.equipment',
+        return [...self::apiNames(self::CIRCUIT, self::CIRCUIT_REFERENCES), ...array_map(fn ($f) => "cellular.{$f}", array_flip(self::CELLULAR)), 'a_location_id' => 'a.location', 'a_asset_id' => 'a.equipment',
             'z_location_id' => 'z.location', 'z_asset_id' => 'z.equipment'];
     }
 }

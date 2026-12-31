@@ -26,7 +26,7 @@
         }, 200);
     },
 }">
-<x-docs.layout :page="$page">
+<x-docs.layout :page="$page" :space="$space">
 <div x-data="docDraft(@js($this->draftConfig()))" x-on:doc-draft-saved.window="forget()">
     <div class="mb-6 flex items-start justify-between gap-4">
         <x-heading :title="$page ? 'Edit '.$page->title : 'New page'" class="mb-0!">Write in the visual editor, with <strong>Markdown source</strong> a click away, and preview the page as it will show. Unsaved changes are kept in this browser until you save.</x-heading>

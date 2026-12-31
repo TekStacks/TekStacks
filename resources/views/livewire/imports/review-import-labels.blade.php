@@ -7,6 +7,11 @@
     @if ($row->status === 'invalid' && ! $row->skipped)
         <span class="whitespace-normal text-red-700 dark:text-red-400">{{ $row->reason }}</span>
     @endif
+    @if (! $row->skipped)
+        @foreach ($unmatched($row) as $reason)
+            <span class="whitespace-normal wrap-anywhere text-amber-800 dark:text-amber-300">{{ $reason }}</span>
+        @endforeach
+    @endif
     @if ($row->stale && ! $row->skipped)
         <span class="rounded-md bg-amber-100 px-2 py-0.5 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">Changed on the record since the file was read</span>
     @endif

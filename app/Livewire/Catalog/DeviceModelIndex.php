@@ -46,7 +46,6 @@ class DeviceModelIndex extends Component implements HasActions, HasSchemas, HasT
         return $table
             ->query(OwnDeviceModels::of($tenant))
             ->defaultSort('make')
-            ->description(fn () => app(Tenancy::class)->viewingAllOrganizations() && auth()->user()->can('imports.run') ? 'Pick a client in the switcher to import device models.' : null)
             ->searchPlaceholder('Search makes and models')
             ->columns([
                 TextColumn::make('make')->searchable()->sortable(),
@@ -62,7 +61,7 @@ class DeviceModelIndex extends Component implements HasActions, HasSchemas, HasT
             ])
             ->headerActions([
                 Action::make('import')->label('Import CSV')->color('gray')
-                    ->visible(fn () => auth()->user()->can('imports.run') && ! app(Tenancy::class)->viewingAllOrganizations())
+                    ->visible(fn () => auth()->user()->can('imports.run'))
                     ->url(fn () => route('incoming.index', ['records' => 'device_models'])),
                 Action::make('addMake')->label('Add a make')->color('gray')->modalWidth('md')
                     ->visible(fn () => app(Library::class)->ownMakes())

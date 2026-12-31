@@ -5,6 +5,72 @@ Changed, Fixed, Removed and Security.
 
 ## Unreleased
 
+## v2.0.0 (2026-12-31)
+
+### Added
+
+- A VPLS / Metro Ethernet circuit type, on the form, in the circuit list, in spreadsheet imports and in the v1 API as `vpls`, with its own color on the circuit map.
+- An internet circuit can say whether it is Dedicated (DIA) or Broadband. Circuits already recorded say neither until you set it.
+- A point to point or dark fiber circuit can say "We own it", for a run with no provider such as fiber between two of your buildings. It has no provider, account numbers, support phone or monthly cost, and marking a recorded circuit owned clears them. The circuit list, its page, search and the circuit map show it as Owned, and the map's provider filter lists Owned.
+- Private networks, a new list under Infrastructure: name an MPLS or VPLS network once and see the circuits and locations on it. An MPLS or VPLS circuit can pick its private network, or add one without leaving the form, in place of a second location. Deleting a network keeps its circuits.
+- The circuit map's Schematic draws each private network as a cloud with a line from every circuit into it. You can drag it, and it fades with the filters. On the Street map, a location's popup names its private networks.
+- A location's page names each private network it is on and lists the other locations there, and its diagram continues each circuit to its network.
+- A circuit can name the circuit it replaces, and each one's page links to the other. Once the new circuit is active, TekStacks offers to mark the old one disconnected, with today's date filled in, or you can leave it as it is.
+- A planned circuit has a planned install date, and a disconnected one the date it ended.
+- The v1 API reads and writes a circuit's `owned`, `internet_service`, `private_network`, `replaces`, `planned_install_on` and `disconnected_on`, and lists, reads, adds and edits private networks at `/v1/private-networks`. Marking a circuit active through the API leaves the one it replaces as it is.
+- A circuits spreadsheet has columns for Owned, Internet service, Private network, Planned install and Disconnected. A row naming a private network that is not recorded waits under Needs fixing, and None takes a circuit off its network. Undoing such an import brings back the internet service, private network, provider details and dates it cleared.
+- Files on a circuit, such as its contract, an install order or a photo of the building entry. Upload one on the circuit's page or attach one already in Files. Taking it off, or deleting the circuit, keeps it in Files.
+- Importing a company export brings back private networks, owned circuits, which circuit replaces which, planned install and disconnected dates, the files on a circuit whatever their type, and where the circuit map's clouds were dragged. A circuit whose provider is not in the export comes in without one, where it was refused before.
+- The demo company's school, Maple Grove Academy, shows a private network joining three campuses, dark fiber it owns between two buildings, and a planned internet circuit that replaces an active one, with its install order attached.
+- Employee custom fields on locations: a field such as Branch manager or Safety officer names one of your employees, and the location page shows their contact card. It is marked Left once they leave.
+- Add an employee from an Employee field without leaving the location.
+- The Locations list has a column and a filter for each Employee field.
+- A spreadsheet import matches an Employee field by email, and exports, company imports and the API carry it.
+- Importing a spreadsheet asks for a default value for each required field the file has no column for, such as the Type of new equipment, and starts once every one has a column or a value. Any other field can be given a value too. Every new record takes it, and records that already exist keep theirs.
+- Leave out the rest, when matching a spreadsheet's columns, leaves out every column not matched yet.
+- Tick rows in an import review, or every row on every page, and Set a field gives them all one value at once.
+- A Rooms page under Infrastructure lists every room with its location and number of racks.
+- Documentation is organized in spaces, one for each topic, each with a home page, a short description and its page count. Star the spaces you use to keep them at the top of your own list. People who manage documentation create, rename, reorder and archive spaces, and restoring one brings back the pages archived with it.
+- A documentation page opens beside its space's page tree, with breadcrumbs above the title, On this page listing its headings, a link on every heading, and the previous and next pages below. On a phone the tree and the headings fold away.
+- Drag a page in the tree to change its order or put it under another page, or use Move to send it to another space. Its subpages go with it, and links to it keep working.
+- Search documentation in one space or in every space. Each result names its space and the pages above it.
+- In a company that manages clients, each client has its own documentation spaces, and the company's own spaces can be read while you work in any client.
+- The v1 API lists, reads, adds, edits and archives documentation spaces at `/v1/docs/spaces`, reads a space with its page tree, and filters pages by `space`. A page names its `space` and `parent`.
+
+### Changed
+
+- The circuit form starts with Type (called Kind before), explains each type in a line and asks only for the locations that type has: one for Internet and Cellular, From and To for the others. A circuit's page, the circuit list and the activity log use the same words, and A end and Z end are gone from the screen.
+- Changing a circuit's type clears what the new type does not use: the far end for Internet and Cellular, Dedicated or Broadband for anything but Internet, and the line, IMEI and SIM for anything but Cellular.
+- A spreadsheet row for a circuit that lacks a location its type needs waits under Needs fixing, named, so you can type it in. The sample circuits now have their locations.
+- Breaking: adding or editing a circuit is refused without the ends its type needs, on screen, in the v1 API and in a spreadsheet import. `internet` needs its location, `p2p` and `dark_fiber` need both `a` and `z`, and `mpls`, `vpls` and `other` need `a`. An end counts when it has a location, or equipment that is at one. `cellular` needs none. The API's field names are the same. Circuits saved before this stay as they are until someone edits them, and a company export with such circuits still imports.
+- The branch manager on a location is now an Employee field named Branch manager. Updating moves the people already set. This cannot be fully undone, so back up your database first.
+- Locations, Departments and Accessories each remember their own columns, filters and sorting.
+- Breaking: in the v1 API a location no longer has `manager`. The employee is under `custom`, by the field's key. Clients that read or send `manager` need updating.
+- Side menu: Locations is now under Infrastructure, Departments under People and access, and Vendors under Software and renewals. Their addresses stay the same.
+- In a company that manages clients, every source connection belongs to one client, picked when it is added. A connection saved without one collects nothing until its client is picked on the Sources page, which moves its waiting updates to that client to be reviewed. The client cannot be changed later: add another connection for another client.
+- In a company that manages clients, you always work in one client. All clients is gone from the client switcher, no list shows records of several clients together, and anyone who was on All clients lands in the client they last worked in. API tokens that cover every client, reminders and the calendar feed work as before.
+- In a company that manages clients, the incoming updates email says how many wait for each client.
+- In a company that manages clients, the warranty and end of life email names the client on each line.
+- Breaking: in the v1 API, applying an incoming update no longer takes `in_client`. An update with `needs_client` waits until its connection's client is picked on the Sources page.
+- Breaking for packages: `ApplyIncomingUpdate::apply()` no longer takes a client, and `Intake` refuses records sent through a connection that has no client, in a company that manages clients.
+- Breaking for packages: no page is ever shown across every client, so a page needs no check for it. `Tenancy::useAllOrganizations()` stays for background work.
+- Documentation folders are now spaces. Updating turns each top folder into a space and each folder inside one into a page that holds its pages, and pages in no folder go in a space named General. Pinned pages stay pinned, now on their space's home page. The old folders are then deleted, which cannot be undone, so back up the database before you update.
+- Renaming a documentation page leaves it where it is in the tree. New pages still go in A to Z.
+- Company exports carry documentation spaces and the order of pages. An export made before spaces still imports, with its folders turned into spaces.
+- Breaking: in the v1 API a documentation page no longer has `folder`. Use `space` and `parent`. A request that still sends `folder` is refused.
+- Breaking for packages: `DocFolder` and `App\Docs\Folders` are gone. `SavePage` no longer takes a folder: it takes a space as a later, optional argument, and `move()` is now `moveTo()`.
+
+### Fixed
+
+- The Street map draws circuits between the same two locations side by side, so each one can be seen, hovered and opened. Only the top one showed before.
+- In a company that manages clients, a link in a reminder email, a found equipment email or the calendar feed opens its record whichever client you are working in, and moves you to the record's client. It used to say the page was not found.
+- A documentation page whose parent page was archived can be edited and saved again, and stays where it is.
+- The street map follows its provider, kind and status filters while the map is still loading. It used to keep showing the circuits filtered out.
+
+### Security
+
+- Updated openspout/openspout to 4.33.3, which fixes a medium severity advisory (GHSA-2fvc-2hc6-3v92): a crafted Excel file could make reading it very slow.
+
 ## v1.33.1 (2026-12-29)
 
 ### Security

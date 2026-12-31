@@ -37,7 +37,7 @@
         @if ($lags->isNotEmpty() || $canManage)
             <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
                 <div class="flex items-center justify-between gap-2">
-                    <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Link aggregation</h2>
+                    <x-heading :level="2" title="Link aggregation" flush />
                     {{ $this->addLagAction }}
                 </div>
                 @if ($lags->isEmpty())
@@ -56,7 +56,7 @@
         @endif
 
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Every port</h2>
+            <x-heading :level="2" title="Every port" flush />
             <div class="mt-3 overflow-x-auto">
                 <table class="w-full text-left text-sm">
                     <thead class="text-xs text-gray-500"><tr><th class="py-1 pr-3">Port</th><th class="pr-3">Type</th><th class="pr-3">VLANs</th><th class="pr-3">LAG</th><th class="pr-3">{{ $asset->network_role === 'patch_panel' ? 'Front' : 'Connected to' }}</th><th class="pr-3">Cable</th>@if ($asset->network_role === 'patch_panel')<th class="pr-3">Rear</th><th class="pr-3">Cable</th>@endif<th></th></tr></thead>

@@ -11,7 +11,6 @@ use App\Network\Placement;
 use App\Network\Vlans;
 use App\Support\RowActions;
 use App\Tenancy\OrganizationScope;
-use App\Tenancy\Tenancy;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Notifications\Notification;
@@ -64,7 +63,7 @@ class VlanIndex extends Component implements HasActions, HasSchemas, HasTable
             ])
             ->headerActions([
                 Action::make('create')->label('Add VLAN')->modalWidth('xl')
-                    ->visible(fn () => $manage() && ! app(Tenancy::class)->viewingAllOrganizations())
+                    ->visible(fn () => $manage())
                     ->schema(NetworkForms::vlan())
                     ->action(function (array $data) {
                         $vlan = app(Vlans::class)->add(auth()->user(), $data);

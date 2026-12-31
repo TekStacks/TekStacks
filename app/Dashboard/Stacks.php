@@ -32,7 +32,8 @@ use Illuminate\Support\Facades\Route;
 
 /**
  * The app's stacks, as its sidebar groups and dashboard cards. A stack shows only the pages the plan includes and the
- * person may open; a stack with none is left out, so nobody sees what they cannot use.
+ * person may open; a stack with none is left out, so nobody sees what they cannot use. A page marked menuOnly shows in
+ * the sidebar and has no part in the dashboard cards.
  */
 final class Stacks
 {
@@ -70,7 +71,7 @@ final class Stacks
     {
         return collect(self::definitions($user))->map(fn (array $stack) => [
             'key' => $stack['key'], 'name' => $stack['name'], 'icon' => $stack['icon'],
-            'links' => collect($stack['links'])->map(fn (array $l) => ['label' => $l['label'], 'href' => route($l['route'], $l['params'] ?? []), 'active' => request()->routeIs(...(array) $l['active'])])->all(),
+            'links' => collect($stack['links'])->map(fn (array $l) => ['label' => $l['label'], 'href' => route($l['route'], $l['params'] ?? []), 'active' => is_bool($l['active']) ? $l['active'] : request()->routeIs(...(array) $l['active'])])->all(),
         ])->all();
     }
 
@@ -81,7 +82,7 @@ final class Stacks
      */
     public static function forDashboard(User $user): array
     {
-        return collect(self::definitions($user))->map(fn (array $stack) => [
+        return collect(self::definitions($user, withMenuOnly: false))->map(fn (array $stack) => [
             'key' => $stack['key'], 'name' => $stack['name'], 'icon' => $stack['icon'],
             'href' => route($stack['links'][0]['route'], $stack['links'][0]['params'] ?? []),
             'numbers' => collect($stack['numbers'])->map(function (array $n) {
@@ -94,19 +95,21 @@ final class Stacks
     }
 
     /**
+     * @param  bool  $withMenuOnly  whether to include the pages that show in the sidebar alone
      * @return list<array{key: string, name: string, icon: string, links: list<array<string, mixed>>, numbers:
      * list<array<string, mixed>>}>
      */
-    private static function definitions(User $user): array
+    private static function definitions(User $user, bool $withMenuOnly = true): array
     {
-        $tenancy = app(Tenancy::class);
-        $tenant = $tenancy->tenant();
+        $tenant = app(Tenancy::class)->tenant();
         $has = fn (Feature $feature, string $permission) => $tenant->hasFeature($feature) && $user->can($permission);
         $count = fn (string $class, ?Closure $query = null) => fn () => tap($class::query(), fn ($q) => $query && $query($q))->count();
+        // Locations and departments share one route, told apart by its list.
+        $onList = fn (string $list) => request()->routeIs('configure.list') && request()->route('list') === $list;
 
         $stacks = [
             'assets' => [
-                [$user->can('create', Asset::class) && ! $tenancy->viewingAllOrganizations(), 'Add new', 'assets.create', null, 'assets.create'],
+                [$user->can('create', Asset::class), 'Add new', 'assets.create', null, 'assets.create'],
                 [$user->can('viewAny', Asset::class), 'Search', 'assets.lookup', null, 'assets.lookup'],
                 [$user->can('viewAny', Asset::class), 'View all', 'assets.index', null, ['assets.index', 'assets.show', 'assets.edit'], [
                     ['label' => 'Available', 'value' => $count(Asset::class, fn ($q) => $q->where('status', AssetStatus::InStock->value))],
@@ -119,8 +122,8 @@ final class Stacks
             ],
             'documentation' => [
                 [$has(Feature::Documentation, 'docs.view'), 'Documentation', 'docs.index', null, 'docs.*', [
-                    ['label' => 'Pages', 'value' => $count(DocPage::class, fn ($q) => $q->active())],
-                    ['label' => 'Changed this week', 'value' => $count(DocPage::class, fn ($q) => $q->active()->where('updated_at', '>=', now()->subWeek()))],
+                    ['label' => 'Pages', 'value' => $count(DocPage::class, fn ($q) => $q->ownedHere()->active())],
+                    ['label' => 'Changed this week', 'value' => $count(DocPage::class, fn ($q) => $q->ownedHere()->active()->where('updated_at', '>=', now()->subWeek()))],
                 ]],
                 // Beside Documentation, on every plan and for everyone.
                 [true, 'Links', 'links.index', null, 'links.*', [
@@ -137,7 +140,10 @@ final class Stacks
                 ]],
             ],
             'infrastructure' => [
-                [$has(Feature::Network, 'network.view'), 'Racks', 'network.racks', null, ['network.racks*', 'network.rooms.*'], [
+                // On every plan.
+                [$user->can('catalog.manage'), 'Locations', 'configure.list', ['list' => 'locations'], $onList('locations') || request()->routeIs('locations.show'), 'menuOnly' => true],
+                [$has(Feature::Network, 'network.view'), 'Rooms', 'network.rooms', null, ['network.rooms', 'network.rooms.*'], 'menuOnly' => true],
+                [$has(Feature::Network, 'network.view'), 'Racks', 'network.racks', null, 'network.racks*', [
                     ['label' => 'Racks', 'value' => $count(Rack::class)],
                 ]],
                 [$has(Feature::Network, 'network.view'), 'Subnets', 'network.subnets', null, 'network.subnets*', [
@@ -149,6 +155,7 @@ final class Stacks
                 [$has(Feature::Network, 'network.view'), 'Circuits', 'network.circuits', null, 'network.circuits*', [
                     ['label' => 'Circuits', 'value' => $count(Circuit::class)],
                 ]],
+                [$has(Feature::Network, 'network.view'), 'Private networks', 'network.private-networks', null, 'network.private-networks', 'menuOnly' => true],
                 [$has(Feature::Network, 'network.view'), 'Circuit map', 'network.circuit-map', null, 'network.circuit-map', []],
                 // On every plan.
                 [$user->can('network.view'), 'Clusters', 'network.clusters', null, 'network.clusters*', []],
@@ -166,6 +173,8 @@ final class Stacks
                 [$has(Feature::Licenses, 'licenses.view'), 'Software', 'software.index', null, 'software.*', [
                     ['label' => 'Software', 'value' => $count(Software::class)],
                 ]],
+                // On every plan.
+                [$user->can('catalog.manage'), 'Vendors', 'configure.vendors', null, ['configure.vendors', 'vendors.show'], 'menuOnly' => true],
             ],
             'people' => [
                 [$user->can('viewAny', Employee::class), 'Employees', 'employees.index', null, 'employees.*', [
@@ -173,6 +182,8 @@ final class Stacks
                     // Figures packages add (App\Slots\SlotRegistry).
                     ...app(SlotRegistry::class)->figures(Slot::EmployeesCard, $tenant, $user),
                 ]],
+                // On every plan.
+                [$user->can('catalog.manage'), 'Departments', 'configure.list', ['list' => 'departments'], $onList('departments'), 'menuOnly' => true],
                 [$has(Feature::Checklists, 'checklists.view'), 'Checklists', 'checklists.index', null, 'checklists.*', [
                     ['label' => 'Open checklists', 'value' => $count(Checklist::class, fn ($q) => $q->open()), 'tone' => 'text-yellow-500'],
                 ]],
@@ -185,8 +196,8 @@ final class Stacks
             ],
         ];
 
-        return collect(self::NAMES)->map(function (string $name, string $key) use ($stacks) {
-            $rows = array_values(array_filter($stacks[$key], fn (array $row) => $row[0]));
+        return collect(self::NAMES)->map(function (string $name, string $key) use ($stacks, $withMenuOnly) {
+            $rows = array_values(array_filter($stacks[$key], fn (array $row) => $row[0] && ($withMenuOnly || ! ($row['menuOnly'] ?? false))));
 
             return [
                 'key' => $key, 'name' => $name, 'icon' => self::ICONS[$key],

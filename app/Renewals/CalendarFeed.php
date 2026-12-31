@@ -4,6 +4,7 @@ namespace App\Renewals;
 
 use App\Auth\Actor;
 use App\Models\User;
+use App\Support\RecordLink;
 use App\Tenancy\Tenancy;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
@@ -64,7 +65,7 @@ final class CalendarFeed
                 'DTEND;VALUE=DATE:'.$date->copy()->addDay()->format('Ymd'),
                 'SUMMARY:'.self::escape($entry['title']),
                 ...($entry['detail'] ? ['DESCRIPTION:'.self::escape($entry['detail'])] : []),
-                'URL:'.$entry['url'],
+                'URL:'.RecordLink::for($tenant, $entry['record']),
                 'TRANSP:TRANSPARENT',
                 'END:VEVENT',
             ];

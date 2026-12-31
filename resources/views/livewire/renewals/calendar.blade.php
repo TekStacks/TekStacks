@@ -26,7 +26,7 @@
         <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <section class="rounded-xl bg-white shadow-xs dark:bg-gray-800">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3 dark:border-gray-700/60">
-                <h2 class="text-lg font-semibold text-gray-800 dark:text-gray-100">{{ $first->format('F Y') }}</h2>
+                <x-heading :level="2" :title="$first->format('F Y')" flush />
                 <div class="flex flex-wrap items-center gap-1">
                     <div class="flex items-center gap-1">
                         <label class="sr-only" for="renewals-pick-month">Month</label>
@@ -71,7 +71,7 @@
         </section>
 
         <section class="rounded-xl bg-white p-5 shadow-xs dark:bg-gray-800" data-shot="renewals-soon">
-            <h2 class="font-semibold text-gray-800 dark:text-gray-100">Next {{ \App\Livewire\Renewals\RenewalsCalendar::SOON_DAYS }} days</h2>
+            <x-heading :level="2" :title="'Next '.\App\Livewire\Renewals\RenewalsCalendar::SOON_DAYS.' days'" flush />
             <p class="mt-0.5 text-xs text-gray-500">What needs handling soon, and anything overdue: the first 30 days of the 90 day list. Record a renewal and it moves to its next date.</p>
             @forelse ($soon as $item)
                 <div class="mt-3 border-t border-gray-100 pt-3 text-sm first-of-type:border-0 dark:border-gray-700/60">
@@ -102,10 +102,9 @@
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
             @forelse ($byDay as $date => $items)
                 @php($day = \Illuminate\Support\Carbon::parse($date))
-                <h3 class="mt-4 text-xs font-semibold uppercase text-gray-500 first:mt-0">
-                    {{ $day->format('l, M j') }}
-                    @if ($day->lt(today()))<span class="ml-1 text-red-600 dark:text-red-400">Overdue</span>@elseif ($day->isToday())<span class="ml-1 text-amber-600 dark:text-amber-400">Today</span>@endif
-                </h3>
+                <x-heading :level="3" :title="$day->format('l, M j')" flush class="mt-4 first:mt-0">
+                    <x-slot:after>@if ($day->lt(today()))<span class="text-xs font-semibold text-red-600 dark:text-red-400">Overdue</span>@elseif ($day->isToday())<span class="text-xs font-semibold text-amber-600 dark:text-amber-400">Today</span>@endif</x-slot:after>
+                </x-heading>
                 <ul class="mt-1 divide-y divide-gray-100 dark:divide-gray-700/60">
                     @foreach ($items as $item)
                         <li class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
@@ -125,7 +124,7 @@
 
     <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
         @php($mailOff = \App\Mail\MailSwitch::off())
-        <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">{{ $mailOff ? 'Reminders' : 'Email reminders' }}</h2>
+        <x-heading :level="2" :title="$mailOff ? 'Reminders' : 'Email reminders'" flush />
         <p class="mt-2 text-sm">
             @if (auth()->user()->equipment_reminders)
                 You get {{ $mailOff ? 'a reminder in your Inbox' : 'an email' }} before warranties end and equipment reaches end of life, on your company's reminder days.
@@ -145,8 +144,8 @@
     </section>
 
     <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-        <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">In your calendar app</h2>
-        <p class="mt-2 text-sm">Subscribe to these dates in Outlook, Google Calendar or Apple Calendar. The link is private to you and shows what you can see here, for every client.</p>
+        <x-heading :level="2" title="In your calendar app" flush />
+        <p class="mt-2 text-sm">Subscribe to these dates in Outlook, Google Calendar or Apple Calendar. The link is private to you and shows what you can see here{{ app(\App\Tenancy\Tenancy::class)->tenant()->managesClients() ? ', for every client' : '' }}.</p>
         @if ($feedUrl)
             <div class="mt-3 flex flex-wrap items-center gap-2" x-data="{ copied: false }">
                 <input type="text" readonly value="{{ $feedUrl }}" class="form-input w-full max-w-xl font-mono text-xs" onclick="this.select()">

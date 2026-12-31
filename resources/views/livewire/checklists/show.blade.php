@@ -24,7 +24,7 @@
     <div class="grid gap-6 lg:grid-cols-3">
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800 lg:col-span-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Steps</h2>
+                <x-heading :level="2" title="Steps" flush />
                 {{ $this->addStepAction }}
             </div>
             <ul class="mt-3 divide-y divide-gray-100 dark:divide-gray-700/60">
@@ -60,7 +60,7 @@
         </section>
 
         <section class="rounded-xl bg-white p-6 shadow-xs dark:bg-gray-800">
-            <h2 class="text-sm font-semibold text-gray-500 dark:text-gray-400">Details</h2>
+            <x-heading :level="2" title="Details" flush />
             <dl class="mt-3 space-y-3 text-sm">
                 <div><dt class="text-xs text-gray-500">Due</dt><dd @class(['font-medium text-red-600 dark:text-red-400' => $checklist->isOverdue()])>{{ $checklist->due_on?->toFormattedDateString() ?? 'No date' }}</dd></div>
                 <div><dt class="text-xs text-gray-500">For</dt><dd>{{ $checklist->assignee?->name ?? 'Anyone' }}</dd></div>

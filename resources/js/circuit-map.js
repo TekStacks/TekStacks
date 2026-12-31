@@ -1,5 +1,6 @@
 // Two views of one client's circuits: a schematic (Cytoscape.js with the ELK layout) that people arrange by dragging,
-// and a street map (MapLibre GL JS over Amazon Location). Both libraries load only on this page.
+// with the internet and each private network as clouds, and a street map (MapLibre GL JS over Amazon Location). Both
+// libraries load only on this page.
 
 import { MapTypeControl, initialMapType, keepMapType, styleUrl } from './maps/map-type-control.js';
 import { quietMapConsole } from './maps/maplibre-quiet.js';
@@ -7,8 +8,10 @@ import { quietMapConsole } from './maps/maplibre-quiet.js';
 export const KINDS = {
     internet: { label: 'Internet', color: '#3b82f6' },
     mpls: { label: 'MPLS', color: '#8b5cf6' },
+    vpls: { label: 'VPLS / Metro Ethernet', color: '#65a30d' },
     p2p: { label: 'Point to point', color: '#14b8a6' },
     dark_fiber: { label: 'Dark fiber', color: '#f59e0b' },
+    cellular: { label: 'Cellular', color: '#ec4899' },
     other: { label: 'Other', color: '#6b7280' },
 };
 const RED = '#dc2626';
@@ -39,22 +42,61 @@ const isDark = () => document.documentElement.classList.contains('dark');
 
 function palette(dark) {
     return dark
-        ? { bg: '#1f2937', text: '#e5e7eb', node: '#111827', border: '#4b5563', cloud: '#1e3a5f', cloudStroke: '#60a5fa' }
-        : { bg: '#ffffff', text: '#1f2937', node: '#f9fafb', border: '#9ca3af', cloud: '#eff6ff', cloudStroke: '#3b82f6' };
+        ? { bg: '#1f2937', text: '#e5e7eb', node: '#111827', border: '#4b5563', cloud: '#1e3a5f', cloudStroke: '#60a5fa', fadedText: '#9ca3af', fadedBorder: '#374151' }
+        : { bg: '#ffffff', text: '#1f2937', node: '#f9fafb', border: '#9ca3af', cloud: '#eff6ff', cloudStroke: '#3b82f6', fadedText: '#6b7280', fadedBorder: '#d1d5db' };
+}
+
+// About how many pixels wide a letter of a node's name is.
+const LETTER = 7.4;
+
+// How much of a cloud's width its name may take.
+const CLOUD_TEXT = 0.66;
+
+// How many lines a name takes when it wraps at a width, by its words.
+function wrappedLines(name, width) {
+    let left = 0;
+
+    return name.split(/\s+/).reduce((lines, word) => {
+        const fits = left >= word.length * LETTER;
+        left = (fits ? left : width) - (word.length + 1) * LETTER;
+
+        return fits ? lines : lines + 1;
+    }, 0);
+}
+
+// How wide a node is drawn, and how far below its middle its name sits. A location holds its name on one line. A cloud
+// grows until its name fits: on one line, or on several in the lower part, where the cloud is widest.
+function nodeSize({ name, type }) {
+    if (type === 'location') {
+        return { w: Math.max(96, name.length * LETTER + 28), down: 0 };
+    }
+    const longest = Math.max(...name.split(/\s+/).map((word) => word.length)) * LETTER;
+    let w = Math.max(120, longest / CLOUD_TEXT);
+    while (wrappedLines(name, w * CLOUD_TEXT) > 1 && wrappedLines(name, w * CLOUD_TEXT) * 14 > w * 0.24) {
+        w += 4;
+    }
+
+    return { w, down: wrappedLines(name, w * CLOUD_TEXT) > 1 ? w * 0.106 : 6 };
 }
 
 function schematicStyle(dark) {
     const p = palette(dark);
+    // Cytoscape draws only images it has already loaded, so the dark style also holds the light cloud, unseen: an
+    // export switches to the light style and draws at once.
+    const light = palette(false);
+    const clouds = [CLOUD(p.cloud, p.cloudStroke), ...(dark ? [CLOUD(light.cloud, light.cloudStroke)] : [])];
 
     return [
         { selector: 'node', style: {
             shape: 'round-rectangle', width: 'data(w)', height: 38, 'background-color': p.node, 'border-width': 1.5, 'border-color': p.border,
             label: 'data(name)', color: p.text, 'font-size': 12, 'font-family': FONT, 'font-weight': 600, 'text-valign': 'center', 'text-halign': 'center',
         } },
-        { selector: 'node[type = "internet"]', style: {
-            shape: 'rectangle', width: 120, height: 72, 'background-opacity': 0, 'border-width': 0,
-            'background-image': CLOUD(p.cloud, p.cloudStroke), 'background-fit': 'contain', 'background-clip': 'none', 'text-margin-y': 6,
+        { selector: 'node[type != "location"]', style: {
+            shape: 'rectangle', width: 'data(w)', height: (n) => n.data('w') * 0.6, 'background-opacity': 0, 'border-width': 0,
+            'text-wrap': 'wrap', 'text-max-width': (n) => `${n.data('w') * CLOUD_TEXT}px`,
+            'background-image': clouds, 'background-image-opacity': [1, 0], 'background-fit': 'contain', 'background-clip': 'none', 'text-margin-y': 'data(down)',
         } },
+        { selector: 'node.faded', style: { 'background-color': p.bg, 'border-color': p.fadedBorder, color: p.fadedText, 'background-image-opacity': [0.35, 0] } },
         { selector: 'node:grabbed, node:selected', style: { 'border-color': '#3b82f6', 'border-width': 2 } },
         { selector: 'edge', style: {
             width: 3, 'curve-style': 'bezier', 'control-point-step-size': 28, 'line-color': (e) => (KINDS[e.data('kind')] ?? KINDS.other).color,
@@ -89,6 +131,22 @@ function download(name, blob) {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// Pixels between the middles of two circuits' lines that join the same two locations on the street map.
+const LINE_SPACING = 10;
+
+// The street map's lines: each circuit whose two ends are placed, with its coordinates and how many pixels it sits to
+// the right of the straight line between them. Circuits between the same two places run the same way and spread evenly
+// around that line; one alone stays on it.
+function streetLines(edges, at) {
+    const between = {};
+    edges.filter((edge) => at[edge.source] && at[edge.target]).forEach((edge) => {
+        const coordinates = [at[edge.source], at[edge.target]].sort(([x1, y1], [x2, y2]) => x1 - x2 || y1 - y2);
+        (between[coordinates.join()] ??= []).push({ edge, coordinates });
+    });
+
+    return Object.values(between).flatMap((lines) => lines.map((line, i) => ({ ...line, offset: (i - (lines.length - 1) / 2) * LINE_SPACING })));
+}
+
 const escapeXml = (s) => String(s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
 
 // MapLibre owns the outer element's transform to place it, so the hover scale is on the pin inside.
@@ -107,13 +165,30 @@ function locationMarker(name) {
 
 const STATUS_CLASS = { active: 'is-active', planned: 'is-planned', disconnected: 'is-disconnected' };
 
-function locationPopup(node, lines) {
-    return (node.image ? `<a href="${escapeXml(node.url)}" tabindex="-1"><img src="${escapeXml(node.image)}" alt="" class="circuit-map-popup-image" loading="lazy"></a>` : '')
+// "Private network: Acme WAN": the ones a location's circuits run into, leaving out one reached only by a disconnected
+// circuit and marking one reached only by planned ones. Empty when it is on none.
+function networksLine(networks, lines) {
+    const names = networks.flatMap(({ id, name }) => {
+        const statuses = lines.filter((e) => e.target === id && e.status !== 'disconnected').map((e) => e.status);
+
+        return statuses.length ? [name + (statuses.every((status) => status === 'planned') ? ' (planned)' : '')] : [];
+    });
+
+    return names.length ? `Private network${names.length > 1 ? 's' : ''}: ${names.join(', ')}` : '';
+}
+
+function locationPopup(node, lines, networks) {
+    const on = networksLine(networks, lines);
+
+    return '<div class="circuit-map-popup-body">'
+        + (node.image ? `<a href="${escapeXml(node.url)}" tabindex="-1"><img src="${escapeXml(node.image)}" alt="" class="circuit-map-popup-image" loading="lazy"></a>` : '')
         + `<a href="${escapeXml(node.url)}" class="circuit-map-popup-title">${escapeXml(node.name)}</a>`
         + (node.address ? `<div class="circuit-map-popup-subtitle">${escapeXml(node.address)}</div>` : '')
+        + (on ? `<div class="circuit-map-popup-line">${escapeXml(on)}</div>` : '')
         + lines.map((e) => `<div class="circuit-map-popup-line"><a href="${escapeXml(e.url)}">${escapeXml(e.label)}</a>`
             + (e.speed ? ` <span>${escapeXml(e.speed)}</span>` : '')
-            + ` <span class="circuit-map-popup-status ${STATUS_CLASS[e.status] ?? ''}">${escapeXml(e.statusLabel)}</span></div>`).join('');
+            + ` <span class="circuit-map-popup-status ${STATUS_CLASS[e.status] ?? ''}">${escapeXml(e.statusLabel)}</span></div>`).join('')
+        + '</div>';
 }
 
 export function registerCircuitMap(Alpine) {
@@ -142,7 +217,7 @@ export function registerCircuitMap(Alpine) {
 
                 return;
             }
-            if (this.data.needsClient || this.data.nodes.length === 0) {
+            if (this.data.nodes.length === 0) {
                 return;
             }
             await this.$nextTick();
@@ -186,14 +261,15 @@ export function registerCircuitMap(Alpine) {
             return this.filters.provider !== '' || this.filters.kind !== '' || Object.values(this.filters.statuses).includes(false);
         },
 
-        // The ids of the nodes to draw: every one, or while anything is filtered only those a shown circuit reaches.
-        visibleNodes() {
-            const nodes = this.data?.nodes ?? [];
+        // The ids of the nodes to fade: none, or while anything is filtered those with no matching circuit, drawn or not.
+        fadedNodes() {
             if (!this.filtered()) {
-                return new Set(nodes.map((n) => n.id));
+                return new Set();
             }
+            const circuits = [...(this.data?.edges ?? []), ...(this.data?.loose ?? [])];
+            const matched = new Set(circuits.filter((e) => this.shows(e)).flatMap((e) => [e.source, e.target]));
 
-            return new Set((this.data?.edges ?? []).filter((e) => this.shows(e)).flatMap((e) => [e.source, e.target]));
+            return new Set((this.data?.nodes ?? []).map((n) => n.id).filter((id) => !matched.has(id)));
         },
 
         toggleStatus(status) {
@@ -204,7 +280,7 @@ export function registerCircuitMap(Alpine) {
             const cytoscape = await loadCytoscape();
             const saved = this.data.positions ?? {};
             const elements = [
-                ...this.data.nodes.map((n) => ({ data: { ...n, w: Math.max(96, n.name.length * 7.4 + 28) }, position: saved[n.id] ? { ...saved[n.id] } : undefined })),
+                ...this.data.nodes.map((n) => ({ data: { ...n, ...nodeSize(n) }, position: saved[n.id] ? { ...saved[n.id] } : undefined })),
                 ...this.data.edges.map((e) => ({ data: { ...e } })),
             ];
             this.cy = cytoscape({
@@ -248,7 +324,7 @@ export function registerCircuitMap(Alpine) {
         },
 
         layout(saved = {}) {
-            const layout = this.cy.elements().not('.hidden').layout({
+            const layout = this.cy.elements().layout({
                 name: 'elk',
                 fit: false,
                 animate: false,
@@ -304,6 +380,7 @@ export function registerCircuitMap(Alpine) {
                     : { url }),
             });
             this.map.touchZoomRotate.disableRotation();
+            this.map.keyboard.disableRotation();
             this.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
             this.typeControl = new MapTypeControl(map.styles, this.mapType, (type) => this.setMapType(type));
             this.map.addControl(this.typeControl, 'top-left');
@@ -316,9 +393,10 @@ export function registerCircuitMap(Alpine) {
                 this.map.fitBounds(bounds, { padding: 70, maxZoom: 13, duration: 0 });
             }
 
+            const networks = this.data.nodes.filter((n) => n.type === 'network');
             placed.forEach((node) => {
                 const lines = [...this.data.edges, ...this.data.loose].filter((e) => e.source === node.id || e.target === node.id);
-                const popup = new maplibregl.Popup({ offset: 16, maxWidth: '300px', className: 'circuit-map-popup' }).setHTML(locationPopup(node, lines));
+                const popup = new maplibregl.Popup({ offset: 16, maxWidth: '300px', className: 'circuit-map-popup' }).setHTML(locationPopup(node, lines, networks));
                 this.markers.push({ node, marker: new maplibregl.Marker({ element: locationMarker(node.name), anchor: 'left', offset: [-13, 0] })
                     .setLngLat([node.lng, node.lat]).setPopup(popup).addTo(this.map) });
             });
@@ -336,30 +414,31 @@ export function registerCircuitMap(Alpine) {
             // A pin sits on the lines that meet at it, and MapLibre reports a click on a pin to the map too: a pin
             // opens its popup, never the line underneath.
             const onPin = (event) => !!event.originalEvent?.target?.closest?.('.maplibregl-marker');
-            ['circuits-solid', 'circuits-planned'].forEach((layer) => {
-                this.map.on('mousemove', layer, (event) => {
-                    const feature = event.features?.[0];
-                    if (onPin(event)) {
-                        this.tip = null;
-                    } else if (feature) {
-                        this.map.getCanvas().style.cursor = 'pointer';
-                        this.tip = { x: event.point.x, y: event.point.y, ...this.data.edges.find((e) => e.id === feature.properties.id) };
-                    }
-                });
-                this.map.on('mouseleave', layer, () => {
-                    this.map.getCanvas().style.cursor = '';
+            // Both layers in one listener, so moving from a line to one beside it on the other layer never clears the tip.
+            const layers = ['circuits-solid', 'circuits-planned'];
+            this.map.on('mousemove', layers, (event) => {
+                const feature = event.features?.[0];
+                if (onPin(event)) {
                     this.tip = null;
-                });
-                this.map.on('click', layer, (event) => !onPin(event) && event.features?.[0] && this.open(event.features[0].properties.url));
+                } else if (feature) {
+                    this.map.getCanvas().style.cursor = 'pointer';
+                    this.tip = { x: event.point.x, y: event.point.y, ...this.data.edges.find((e) => e.id === feature.properties.id) };
+                }
             });
+            this.map.on('mouseleave', layers, () => {
+                this.map.getCanvas().style.cursor = '';
+                this.tip = null;
+            });
+            this.map.on('click', layers, (event) => !onPin(event) && event.features?.[0] && this.open(event.features[0].properties.url));
         },
 
         streetLayers() {
             const at = Object.fromEntries(this.data.nodes.filter((n) => n.lat !== null && n.lng !== null && n.lat !== undefined).map((n) => [n.id, [n.lng, n.lat]]));
-            const features = this.data.edges.filter((e) => at[e.source] && at[e.target] && this.shows(e)).map((e) => ({
+            // Placed before filtering, so a line stays where it is when the one beside it is hidden.
+            const features = streetLines(this.data.edges, at).filter(({ edge }) => this.shows(edge)).map(({ edge: e, coordinates, offset }) => ({
                 type: 'Feature',
-                properties: { id: e.id, url: e.url, status: e.status, color: e.status === 'disconnected' ? RED : (KINDS[e.kind] ?? KINDS.other).color },
-                geometry: { type: 'LineString', coordinates: [at[e.source], at[e.target]] },
+                properties: { id: e.id, url: e.url, status: e.status, offset, color: e.status === 'disconnected' ? RED : (KINDS[e.kind] ?? KINDS.other).color },
+                geometry: { type: 'LineString', coordinates },
             }));
             const data = { type: 'FeatureCollection', features };
 
@@ -368,36 +447,40 @@ export function registerCircuitMap(Alpine) {
             } else {
                 this.map.addSource('circuits', { type: 'geojson', data });
                 this.map.addLayer({ id: 'circuits-solid', type: 'line', source: 'circuits', filter: ['!=', ['get', 'status'], 'planned'],
-                    layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 4 } });
+                    layout: { 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-offset': ['get', 'offset'] } });
                 this.map.addLayer({ id: 'circuits-planned', type: 'line', source: 'circuits', filter: ['==', ['get', 'status'], 'planned'],
-                    paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-dasharray': [2, 1.5] } });
+                    paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-offset': ['get', 'offset'], 'line-dasharray': [2, 1.5] } });
             }
 
             this.crosses.forEach((m) => m.remove());
             this.crosses = features.filter((f) => f.properties.status === 'disconnected').map((f) => {
-                const [[x1, y1], [x2, y2]] = f.geometry.coordinates;
+                // The line is straight on the flat map, so its middle and its offset are worked out there, not in degrees.
+                const { MercatorCoordinate, Marker } = this.maplibre;
+                const [from, to] = f.geometry.coordinates.map((lngLat) => MercatorCoordinate.fromLngLat(lngLat));
+                const [x, y] = [to.x - from.x, to.y - from.y];
+                const pixels = f.properties.offset / (Math.hypot(x, y) || 1);
                 const element = document.createElement('div');
                 element.className = 'circuit-map-cross';
                 element.textContent = '×';
 
-                return new this.maplibre.Marker({ element }).setLngLat([(x1 + x2) / 2, (y1 + y2) / 2]).addTo(this.map);
+                return new Marker({ element, offset: [-y * pixels, x * pixels] })
+                    .setLngLat(new MercatorCoordinate(from.x + x / 2, from.y + y / 2).toLngLat()).addTo(this.map);
             });
         },
 
         applyFilters() {
             this.tip = null;
+            const faded = this.fadedNodes();
             if (this.cy) {
                 this.cy.batch(() => {
-                    this.cy.elements().removeClass('hidden');
-                    this.cy.edges().forEach((edge) => this.shows(edge.data()) || edge.addClass('hidden'));
-                    const visible = this.visibleNodes();
-                    this.cy.nodes().forEach((node) => visible.has(node.id()) || node.addClass('hidden'));
+                    this.cy.edges().forEach((edge) => edge.toggleClass('hidden', !this.shows(edge.data())));
+                    this.cy.nodes().forEach((node) => node.toggleClass('faded', faded.has(node.id())));
                 });
             }
             if (this.map) {
-                this.map.isStyleLoaded() && this.streetLayers();
-                const visible = this.visibleNodes();
-                this.markers.forEach(({ node, marker }) => (marker.getElement().style.display = visible.has(node.id) ? '' : 'none'));
+                // The lines have no source until the style is in, and are then drawn with the filters set by that time.
+                this.map.getSource('circuits') && this.streetLayers();
+                this.markers.forEach(({ node, marker }) => marker.getElement().classList.toggle('is-faded', faded.has(node.id)));
             }
         },
 
